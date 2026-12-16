@@ -1,0 +1,90 @@
+# MacMoria
+
+Umoria 5.6, the classic roguelike, as a desktop game for macOS, Linux and
+Windows. It uses the tile front end from the Commodore 900 port
+([`Commodore_900_software/ports/moria900`](https://github.com/telperion2025/Commodore_900_software/tree/main/ports/moria900)),
+with 1-bit 16×16 tiles drawn at double size on a 1024×800 monochrome
+screen, and adds mouse control, proper arrow keys and a toolbar.
+
+![The town, with the right-click menu open](docs/screenshot-town.png)
+
+The game itself is unchanged. Every mouse action and toolbar button
+works by giving Umoria the keystrokes a player would type. The rules,
+prompts and save files are those of Umoria 5.6.
+
+## Playing
+
+| | |
+|---|---|
+| **Move** | Arrow keys or the numeric keypad. Home, End, PgUp and PgDn move diagonally. |
+| **Run** | Shift + arrow |
+| **Tunnel** | Ctrl + arrow |
+| **Walk somewhere** | Left-click a square. MacMoria walks there along known ground and opens doors on the way. It stops if a monster comes into view nearby, something happens, or you press a key. |
+| **Attack** | Click a monster next to you |
+| **Stairs** | Click the stairs you're standing on |
+| **Actions on a square** | Right-click it: open, close, bash, disarm, tunnel, look, search, rest and so on |
+| **Describe a square** | Hover over it. The description appears above the toolbar. |
+| **Menus and lists** | Click a choice such as `a) Human` or `b) a Ration of Food`, or pick it with the arrow keys and press Enter |
+| **"Which item?" prompts** | Click **Show list**, then click the item |
+| **Directions** | When the game asks for one, click a square in that direction |
+| **Toolbar** | The common commands. During a question it changes to Yes/No, More, Escape and so on. |
+| **Full screen** | F11 or Alt+Enter |
+| **Help** | F1 or `?` |
+
+The keyboard commands are Umoria's own. Both key sets work: the
+original one, and the rogue-like one you can choose under **Options**.
+Closing the window saves your character.
+
+The save file and high scores go in the usual application-data folder
+for your system. To keep them somewhere else, such as a portable copy,
+set `MACMORIA_HOME` to that folder.
+
+## Building
+
+You need CMake 3.16 or later and a C compiler.
+
+```sh
+# with SDL2 installed (apt install libsdl2-dev, brew install sdl2, ...)
+cmake -S . -B build && cmake --build build
+./build/macmoria            # or build/MacMoria.app on macOS
+
+# self-contained: downloads SDL2 2.30.10 and links it in statically
+cmake -S . -B build -DMACMORIA_BUNDLE_SDL=ON && cmake --build build
+```
+
+On Windows, build with MSYS2's MinGW-w64 toolchain (see
+`.github/workflows/build.yml`). The game reads its help pages and news
+from `data/` beside the program, or from the app's Resources folder on
+macOS.
+
+## Testing
+
+`tests/smoke.sh PROGRAM` plays a scripted session headless: it creates
+a character with the mouse, walks with keys and clicks, opens menus,
+closes the window, checks that the game saved, and then checks that the
+save loads. The GitHub Actions workflow runs this on Linux, macOS and
+Windows and keeps the screenshots. See `MACMORIA_SCRIPT` in `src/gui.c`
+for the script commands.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `umoria/` | Umoria 5.6.0 sources (tag `v5.6.0`), with a few small portability changes listed in `docs/HANDOVER.md` |
+| `src/io_desk.c` | the screen layer, from the C900 port's `io900.c` |
+| `src/gfx_sdl.c` | the C900 screen (`c9gfx.h`) drawn in an SDL2 window |
+| `src/gui.c` | mouse, arrow keys, toolbar, click-to-walk, scripted tests |
+| `src/sys.c` | file locations and the Unix calls Umoria expects |
+| `src/win32/` | Windows stand-ins for Unix headers |
+| `tiles/` | the tile art (text) and `mktiles.py`, from the C900 port |
+| `src/tiles.h`, `src/tiledata.c` | generated from `tiles/` by `tools/embed_tiles.py` |
+| `data/` | Umoria's help pages, news and licence |
+
+## Licence
+
+GPL-3.0-or-later; see `COPYING`. Umoria is Copyright (c) Robert Alan
+Koeneke, James E. Wilson, David J. Grabiner and the Umoria contributors.
+The C900 front end, the tile art and the desktop layer are Copyright (c)
+2026 Andrew Christison and Copyright (c) 2026 Dead Silicon, under the
+same licence. The font is GNU Unifont (GPL-2.0-or-later with the font
+embedding exception). SDL2 is under the zlib licence.

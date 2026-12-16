@@ -1,0 +1,201 @@
+# MacMoria: project handover
+
+*16 December 2026. Written at the end of the first working session, for
+picking the project up in a dedicated Claude project.*
+
+## What this is
+
+MacMoria is Umoria 5.6 as a desktop game for macOS, Linux and Windows.
+It reuses the tile front end from the Commodore 900 port, keeping that
+port's look exactly, and adds mouse control, arrow keys and a toolbar.
+
+The brief, in the owner's words: *"adapting the game to use a mouse and
+proper arrow keys, and a better gui. We can leave the C900 graphics in
+place for now."*
+
+### Where it came from
+
+- **Umoria 5.6.0**: `dungeons-of-moria/umoria`, tag `v5.6.0` (commit
+  `24ef243f080522f6d832f862e2a05a879ea09994`). This is the original C
+  version, not the later C++ rewrite. GPL-3.0-or-later.
+- **C900 port**: `telperion2025/Commodore_900_software`,
+  `ports/moria900` (commit `5bd1473`, 16 Dec 2026). From it we took
+  `io900.c` (now `src/io_desk.c`), the `c9gfx.h` interface, and the tile
+  art plus `mktiles.py` (now `tiles/`).
+
+The C900-only parts were not brought over: `segld`, the 64 KB segment
+workarounds in `mkport.py`, `c900.c` and the `/dev/mem` renderer.
+
+## Design rules (keep these)
+
+1. **The rules of the game don't change.** Every convenience works by
+   queuing the keystrokes a player would type (`push()` in `src/gui.c`).
+   Click-to-walk is a series of movement keys, a toolbar button is the
+   command key, and clicking a menu line sends its letter. Save files
+   stay compatible with Umoria 5.6.
+2. **Both key sets work.** Umoria has an original set (digits move) and
+   a rogue-like set (`hjkl`, where digits start a repeat count).
+   `gui.c` checks `rogue_like_commands` and sends the right keys. Any
+   new command must define both (see `struct button` and `pm_add_dir`).
+3. **The C900 look stays.** The canvas is the C900's 1024×800
+   monochrome screen, pixel for pixel as `c9gfx.c` draws it, plus an
+   80-pixel toolbar strip underneath. The GUI draws in the same 1-bit
+   style (XOR highlights, framed buttons, Unifont).
+4. **Licence:** everything is GPL-3.0-or-later. Keep "Moria" and
+   "Balrog" (Tolkien terms) out of any public product title; "MacMoria"
+   is the working name.
+
+## How it fits together
+
+```
+Umoria game code (umoria/*.c)
+   │  calls the io.c interface: print, prt, put_buffer, inkey, msg_print...
+   ▼
+src/io_desk.c   ← io900.c: keeps the 80×24 screen in scr[][], picks a tile
+   │               for each map cell from the dungeon, paints map / panel /
+   │               messages / text pages through c9gfx
+   ├─► src/gfx_sdl.c  c9gfx in an SDL2 window: 1-bit framebuffer, integer
+   │                  scaling, calls gui_overlay() before each present
+   └─► src/gui.c      SDL events → Umoria keys; overlay drawing; walking;
+                      right-click menu; toolbar; scripted test mode
+src/sys.c       file locations (data dir, pref dir), user name, open/fopen
+                wrappers, Windows stand-ins (getuid, flock, kill, index...)
+```
+
+### How the GUI knows what the game is asking
+
+`context()` in `gui.c` reads the screen state:
+
+| Context | Detected by | Toolbar |
+|---|---|---|
+| `CX_MORE` | `-more-` on the message line | More, Escape |
+| `CX_TEXT` | `get_string()` is running (`io_text_entry`) | Enter, Escape |
+| `CX_YN` | `[y/n]` on the message line | Yes, No, Escape |
+| `CX_DIR` | "irection" on the message line | Escape (click a square) |
+| `CX_PAGE` | a text page replaces the map (`io_pagemode`) | Escape, Space, Enter |
+| `CX_CMD` | `move_cursor_relative()` to the player just before `inkey()`; this is what `dungeon()` does before reading a command (`io_at_cmd`) | 22 commands |
+| `CX_OTHER` | anything else, e.g. "Eat what?" | Show list, Escape, Enter, Space |
+
+Choices on text pages are found by scanning for `x)` patterns with a
+space before and after (`find_choices()`). This handles one per line
+(inventory) and several per line (character creation).
+
+### Click-to-walk
+
+`travel_start()` / `travel_next()`. A breadth-first search over known,
+passable squares (8 directions) runs again before every step. It avoids
+traps, stairs, shop doors and monsters unless they are the target, and
+opens closed doors with `o` + direction. It stops when:
+
+- the target is reached;
+- the player didn't move (blocked);
+- a new message appears;
+- the number of visible monsters within 10 squares goes up;
+- the player is confused, blind or afraid;
+- there's no known path;
+- the player presses a key or clicks.
+
+## Changes to the Umoria sources
+
+All are portability or safety fixes. None touches game logic.
+
+| File | Change |
+|---|---|
+| `config.h` | `MACMORIA` block: file paths go through `mm_file()` in `sys.c`; `MORIA_HOU` is not defined, so the 1990s opening-hours check is off; `DEBIAN_LINUX` only on Linux |
+| `main.c` | under `MACMORIA`, the save file is `mm_file("moria-save")`, not `$HOME/...`; `long time()` declaration skipped on Windows |
+| `variable.c`, `externs.h` | `savefile` widened from 80 to 1024 characters, because modern app-data paths are long |
+| `save.c` | four `sprintf`s that include the save path are now `snprintf(temp, sizeof temp, …)`. This fixed a crash when loading a game from a long path. |
+| `death.c`, `misc1.c` | `long time()` declaration skipped on Windows (`time_t` is 64-bit there) |
+
+`umoria/io.c` was removed (replaced by `src/io_desk.c`), and Umoria's
+`unix/unix.c` is replaced by `src/sys.c`.
+
+## Status at handover
+
+**Done and checked on Linux (Ubuntu 24.04, gcc 13, SDL 2.30):**
+
+- Builds with system SDL2, and also with `-DMACMORIA_BUNDLE_SDL=ON`
+  (static SDL 2.30.10, fetched by CMake).
+- Scripted headless sessions went through character creation by mouse,
+  the town, shops, arrow and Shift-arrow movement, click-to-walk
+  (including stopping for monsters and "no known way"), clicking stairs
+  to descend, the right-click menu, the look command with a direction
+  click, the Eat → Show list → click item flow, Rest, Options,
+  Save+Quit, closing the window (saves), and reloading the save.
+- `tests/smoke.sh` passes.
+
+**Built but not yet run:**
+
+- **Windows:** cross-compiled with MinGW-w64 (a static `.exe` that
+  needs only system DLLs). Wine in the build container was broken, so it
+  hasn't been run. The CI job runs the smoke test on `windows-latest`
+  under MSYS2.
+- **macOS:** not built yet. The CI job builds a universal `.app`
+  (arm64 + x86_64) and runs the smoke test. The app is ad-hoc signed
+  only, so Gatekeeper will warn on first launch until it is signed and
+  notarised with a Developer ID.
+
+**First thing to do in the new project:** check the GitHub Actions run
+for this commit. If the macOS or Windows jobs fail, that is where the
+remaining portability work is. On macOS the likely spots are
+`signals.c` and the BSD branches of `config.h`.
+
+## Known limitations and ideas for next steps
+
+Roughly in order of value:
+
+1. **The map view is small**: 24×19 squares around the player, as on
+   the C900. You can't click a target off-screen. Options: a larger
+   window showing more squares (make `GX_MAPW`/`GX_MAPH` variables), or
+   make the `M` map page clickable as a travel target.
+2. **Pick-up / walk-without-pickup.** Umoria 5.6 picks things up as you
+   walk. Consider a right-click "Walk without picking up" (`-` +
+   direction).
+3. **Mouse wheel** to scroll message history (Umoria keeps 22 messages;
+   `^P` shows them).
+4. **Rest prompt:** the toolbar's Rest sends `R*` ("until healed").
+   A small chooser for a number of turns would help.
+5. **Spell and prayer lists** work through Show list. Check them with a
+   Mage or Priest; only a Warrior was tested.
+6. **Shops:** buying and selling work by keyboard and by clicking item
+   letters. The shop command line (`p/s/…`) isn't clickable yet.
+7. **Character sheet** prompts use `<f>ile` / `<c>hange`, a pattern
+   `find_choices()` doesn't detect.
+8. **Visuals** (deliberately deferred): colour, a phosphor tint option,
+   a larger tile scale. `gfx_sdl.c` already has `INK`/`PAPER` constants.
+9. **Distribution:** Developer ID signing and notarisation on macOS; an
+   AppImage on Linux; a Windows installer or zip with an icon (there's
+   no `.rc`/`.icns` yet).
+10. **Moving to Umoria 5.7.x** (the C++ rewrite, with bug fixes) would
+    mean porting `io_desk.c` to its renamed I/O functions. Worth doing
+    eventually, but not urgent.
+
+## Working notes
+
+- **Scripted testing:** run with `SDL_VIDEODRIVER=dummy
+  MACMORIA_SCRIPT=file`. Commands are `keys`, `key NAME [shift|ctrl]`,
+  `click X Y [right]`, `move X Y`, `shot FILE.pgm`, and the test helpers
+  `clickrel DX DY [right]` and `clickobj down|up|store|self`. At the end
+  of the script the window "closes", which saves. Canvas coordinates:
+  map tiles are 32 px from (0,0); toolbar buttons are 93×24 px, 11 per
+  row, starting at y=826 and y=852.
+- **Regenerating tiles** after editing `tiles/art/*.txt`: run
+  `python3 tools/embed_tiles.py`, which rewrites `src/tiles.h` and
+  `src/tiledata.c`. The same art should also go back to the C900 port.
+- **Compiler settings:** Umoria compiles as gnu89 with warnings off
+  (`-w`). Its code is early-1990s K&R C, so don't try to make it
+  warning-clean.
+- **Data locations:** read-only data comes from `data/` beside the
+  binary, or `Contents/Resources` in the macOS app. The save file and
+  scores go in `SDL_GetPrefPath("MacMoria","MacMoria")`, or in
+  `$MACMORIA_HOME` if set.
+
+## Background
+
+This came out of a longer conversation that also covered Project
+Vvardenfell (Morrowind in an FF6 Pixel Remaster style on OpenMW),
+Arena and Umoria ideas for OpenMW, and the legal positioning of those
+fan projects. None of that is needed here. The decision that led to
+this repo was to start from the existing C900 Umoria port rather than
+from plain Umoria, because its tile front end was already cleanly
+separated behind the small `c9gfx` interface.

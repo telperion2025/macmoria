@@ -1,0 +1,1188 @@
+/*
+ * gui.c - mouse, arrow keys and a toolbar for the C900 tile front end.
+ *
+ * Everything here works by handing Umoria ordinary keystrokes, the same
+ * ones a player would type. The game's rules, prompts and save files are
+ * untouched: a click to walk across a room is a run of movement keys, a
+ * toolbar button is the command's key, a click on a menu line is that
+ * line's letter. Both of Umoria's key sets are supported (the "rogue-like
+ * commands" option).
+ *
+ *   keyboard   arrow keys, the numeric keypad, Home/End/PgUp/PgDn for
+ *              diagonals; Shift runs, Ctrl tunnels; F11 full screen
+ *   map        hover to describe a square; left-click to walk there
+ *              (doors are opened on the way, monsters attacked when
+ *              adjacent); right-click for a menu of actions; when the
+ *              game asks for a direction, click the square
+ *   menus      hover and click a line such as "a) a Ration of Food",
+ *              or use Up/Down and Enter
+ *   toolbar    buttons for the common commands, which change to
+ *              Yes/No, More, Close and so on when the game is asking
+ *              something
+ *
+ * Copyright (C) 2026; GPL-3.0-or-later, like the Umoria sources.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <ctype.h>
+#include <stdlib.h>
+#include <SDL.h>
+
+#include "config.h"
+#include "constant.h"
+#include "types.h"
+#include "externs.h"
+#include "c9gfx.h"
+#include "gui.h"
+
+#define SROWS	24
+#define SCOLS	80
+#define ESC	27
+
+/* ---------------------------------------------------------------- */
+/* the key queue                                                     */
+
+static int kq[256];
+static int kq_head, kq_tail;
+static int quitting;
+
+static void push(int c)
+{
+	int n = (kq_tail + 1) & 255;
+
+	if (n != kq_head) {
+		kq[kq_tail] = c;
+		kq_tail = n;
+	}
+}
+
+static void pushs(const char *s)
+{
+	while (*s)
+		push((unsigned char)*s++);
+}
+
+static int pop(void)
+{
+	int c;
+
+	if (kq_head == kq_tail)
+		return -1;
+	c = kq[kq_head];
+	kq_head = (kq_head + 1) & 255;
+	return c;
+}
+
+static void clear_queue(void)
+{
+	kq_head = kq_tail = 0;
+}
+
+const char *gui_error(void)
+{
+	return SDL_GetError();
+}
+
+void gui_delay(int ms)
+{
+	SDL_Delay(ms);
+}
+
+/* ---------------------------------------------------------------- */
+/* what the game is asking for                                       */
+
+enum { CX_CMD, CX_MORE, CX_YN, CX_DIR, CX_PAGE, CX_TEXT, CX_OTHER };
+
+static int context(void)
+{
+	const char *m = io_row(0);
+
+	if (strstr(m, "-more-"))
+		return CX_MORE;
+	if (io_text_entry)
+		return CX_TEXT;
+	if (strstr(m, "[y/n]"))
+		return CX_YN;
+	if (strstr(m, "irection"))
+		return CX_DIR;
+	if (io_pagemode)
+		return CX_PAGE;
+	if (io_at_cmd)
+		return CX_CMD;
+	return CX_OTHER;
+}
+
+/* direction d (1-9, keypad layout) as dy, dx */
+static const int ddy[10] = { 0, 1, 1, 1, 0, 0, 0, -1, -1, -1 };
+static const int ddx[10] = { 0, -1, 0, 1, -1, 0, 1, -1, 0, 1 };
+
+static int dir_of(int dy, int dx)
+{
+	int d;
+
+	dy = (dy > 0) - (dy < 0);
+	dx = (dx > 0) - (dx < 0);
+	for (d = 1; d <= 9; d++)
+		if (d != 5 && ddy[d] == dy && ddx[d] == dx)
+			return d;
+	return 0;
+}
+
+/* the movement key for direction d in the current key set */
+static int move_key(int d)
+{
+	static const char rogue[] = " bjnh.lyku";
+
+	return rogue_like_commands ? rogue[d] : '0' + d;
+}
+
+static void push_move(int d)
+{
+	push(move_key(d));
+}
+
+static void push_run(int d)
+{
+	if (rogue_like_commands)
+		push(toupper(move_key(d)));
+	else {
+		push('.');
+		push('0' + d);
+	}
+}
+
+static void push_tunnel(int d)
+{
+	if (rogue_like_commands)
+		push(move_key(d) & 0x1F);
+	else {
+		push('T');
+		push('0' + d);
+	}
+}
+
+/* a command that then asks for a direction */
+static void push_dircmd(int orig, int rogue, int d)
+{
+	push(rogue_like_commands ? rogue : orig);
+	push('0' + d);		/* get_dir() takes digits in both key sets */
+}
+
+/* ---------------------------------------------------------------- */
+/* the map under the mouse                                           */
+
+static int mouse_x = -1, mouse_y = -1;	/* canvas pixels */
+
+static int on_map(int px, int py, int *dy, int *dx)
+{
+	int tx, ty;
+
+	if (io_pagemode || px < 0 || py < 0 ||
+	    px >= GX_MAPW * GX_TILE || py >= GX_MAP_PX_H)
+		return 0;
+	tx = px / GX_TILE;
+	ty = py / GX_TILE;
+	*dy = io_map_oy + ty + panel_row_prt;
+	*dx = io_map_ox + tx + panel_col_prt;
+	return *dy >= 0 && *dy < cur_height && *dx >= 0 && *dx < cur_width;
+}
+
+static int known(int y, int x)
+{
+	cave_type *c = &cave[y][x];
+
+	return c->pl || c->tl || c->fm;
+}
+
+static int item_at(int y, int x)
+{
+	int t = cave[y][x].tptr;
+
+	return (t != 0 && known(y, x)) ? t_list[t].tval : 0;
+}
+
+static int monster_at(int y, int x)
+{
+	int m = cave[y][x].cptr;
+
+	return (m > 1 && m_list[m].ml) ? m : 0;
+}
+
+/* monsters in view within NEAR squares: a walk stops when one appears */
+#define NEAR 10
+static int visible_monsters(void)
+{
+	int i, n = 0, dy, dx;
+
+	for (i = MIN_MONIX; i < mfptr; i++)
+		if (m_list[i].ml) {
+			dy = m_list[i].fy - char_row;
+			dx = m_list[i].fx - char_col;
+			if (dy >= -NEAR && dy <= NEAR && dx >= -NEAR && dx <= NEAR)
+				n++;
+		}
+	return n;
+}
+
+/* a short description of dungeon square y, x for the info line */
+static void describe(int y, int x, char *out, int n)
+{
+	bigvtype obj;
+	int m, t;
+	cave_type *c = &cave[y][x];
+
+	if (y == char_row && x == char_col) {
+		snprintf(out, n, "You, the %s %s.", race[py.misc.prace].trace,
+		    class[py.misc.pclass].title);
+		return;
+	}
+	if ((m = monster_at(y, x)) != 0) {
+		snprintf(out, n, "A %s. Click to attack it when it is next to you.",
+		    c_list[m_list[m].mptr].name);
+		return;
+	}
+	if (!known(y, x)) {
+		snprintf(out, n, "Unknown.");
+		return;
+	}
+	if ((t = item_at(y, x)) != 0 && t != TV_SECRET_DOOR &&
+	    t != TV_INVIS_TRAP) {
+		objdes(obj, &t_list[c->tptr], TRUE);
+		snprintf(out, n, "%s.", obj);
+		out[0] = toupper((unsigned char)out[0]);
+		return;
+	}
+	switch (c->fval) {
+	case MAGMA_WALL:	snprintf(out, n, "A magma vein."); break;
+	case QUARTZ_WALL:	snprintf(out, n, "A quartz vein."); break;
+	case BOUNDARY_WALL:	snprintf(out, n, "Permanent rock."); break;
+	case GRANITE_WALL:	snprintf(out, n, "A granite wall."); break;
+	default:		snprintf(out, n, "The floor."); break;
+	}
+}
+
+/* ---------------------------------------------------------------- */
+/* walking to a clicked square                                       */
+
+static int tr_on, tr_y, tr_x;		/* the target */
+static int tr_py, tr_px, tr_moved;	/* where the last step started */
+static int tr_mons, tr_msg;		/* monsters seen, messages so far */
+static char tr_msgtext[VTYPESIZ];
+static short dist[MAX_HEIGHT][MAX_WIDTH];
+
+static int passable(int y, int x)
+{
+	cave_type *c = &cave[y][x];
+	int t;
+
+	if (!known(y, x) || c->fval > MAX_CAVE_FLOOR)
+		return 0;
+	t = c->tptr ? t_list[c->tptr].tval : 0;
+	if (t == TV_RUBBLE || t == TV_SECRET_DOOR)
+		return 0;
+	return 1;
+}
+
+static int avoid(int y, int x)	/* passable, but not on the way */
+{
+	int t = cave[y][x].tptr ? t_list[cave[y][x].tptr].tval : 0;
+
+	return t == TV_VIS_TRAP || t == TV_UP_STAIR || t == TV_DOWN_STAIR ||
+	    t == TV_STORE_DOOR || monster_at(y, x);
+}
+
+/* the first step from the player towards y, x, or 0 */
+static int path_step(int ty, int tx)
+{
+	static int qy[MAX_HEIGHT * MAX_WIDTH], qx[MAX_HEIGHT * MAX_WIDTH];
+	int h = 0, t = 0, d, y, x, ny, nx, best = 0, bd = 32767;
+
+	for (y = 0; y < cur_height; y++)
+		for (x = 0; x < cur_width; x++)
+			dist[y][x] = 32767;
+	dist[ty][tx] = 0;
+	qy[t] = ty; qx[t++] = tx;
+	while (h < t) {
+		y = qy[h]; x = qx[h++];
+		for (d = 1; d <= 9; d++) {
+			if (d == 5)
+				continue;
+			ny = y + ddy[d]; nx = x + ddx[d];
+			if (ny < 0 || nx < 0 || ny >= cur_height ||
+			    nx >= cur_width || dist[ny][nx] != 32767)
+				continue;
+			if (ny == char_row && nx == char_col) {
+				dist[ny][nx] = dist[y][x] + 1;
+				continue;
+			}
+			if (!passable(ny, nx) || avoid(ny, nx))
+				continue;
+			dist[ny][nx] = dist[y][x] + 1;
+			qy[t] = ny; qx[t++] = nx;
+		}
+	}
+	for (d = 1; d <= 9; d++) {
+		if (d == 5)
+			continue;
+		ny = char_row + ddy[d]; nx = char_col + ddx[d];
+		if (ny < 0 || nx < 0 || ny >= cur_height || nx >= cur_width)
+			continue;
+		if (dist[ny][nx] < bd) {
+			bd = dist[ny][nx];
+			best = d;
+		}
+	}
+	return bd < 32767 ? best : 0;
+}
+
+static char info[GX_W / 8 + 1];
+static int info_cx = -1;
+
+static void travel_stop(const char *why)
+{
+	tr_on = 0;
+	if (why)
+		snprintf(info, sizeof info, "%s", why);
+}
+
+static void travel_start(int y, int x)
+{
+	tr_on = 1;
+	tr_y = y; tr_x = x;
+	tr_py = -1; tr_px = -1; tr_moved = 0;
+	tr_mons = visible_monsters();
+	tr_msg = last_msg;
+	snprintf(tr_msgtext, sizeof tr_msgtext, "%s", old_msg[last_msg]);
+}
+
+/* at a command prompt while walking: queue the next step, or stop */
+static void travel_next(void)
+{
+	int d, ny, nx, t;
+
+	if (char_row == tr_y && char_col == tr_x) {
+		travel_stop(NULL);
+		return;
+	}
+	if (tr_moved && char_row == tr_py && char_col == tr_px) {
+		travel_stop("Stopped: the way is blocked.");
+		return;
+	}
+	if (last_msg != tr_msg || strcmp(old_msg[last_msg], tr_msgtext)) {
+		travel_stop("Stopped: something happened.");
+		return;
+	}
+	if (visible_monsters() > tr_mons) {
+		travel_stop("Stopped: a monster came into view.");
+		return;
+	}
+	if (py.flags.confused || py.flags.blind || py.flags.afraid) {
+		travel_stop("Stopped: you are not in a state to walk safely.");
+		return;
+	}
+	d = path_step(tr_y, tr_x);
+	if (d == 0) {
+		travel_stop("There is no known way there.");
+		return;
+	}
+	ny = char_row + ddy[d]; nx = char_col + ddx[d];
+	if (monster_at(ny, nx)) {
+		travel_stop("Stopped: a monster is in the way.");
+		return;
+	}
+	t = cave[ny][nx].tptr ? t_list[cave[ny][nx].tptr].tval : 0;
+	tr_py = char_row; tr_px = char_col;
+	if (t == TV_CLOSED_DOOR) {
+		tr_moved = 0;		/* opening takes the turn */
+		push_dircmd('o', 'o', d);
+	} else {
+		tr_moved = 1;
+		push_move(d);
+	}
+	SDL_Delay(35);
+}
+
+/* a left click on dungeon square y, x at the command prompt */
+static void map_click(int y, int x)
+{
+	int dy = y - char_row, dx = x - char_col, d, t;
+
+	if (dy == 0 && dx == 0) {
+		t = item_at(y, x);
+		if (t == TV_UP_STAIR)
+			push('<');
+		else if (t == TV_DOWN_STAIR)
+			push('>');
+		else
+			snprintf(info, sizeof info,
+			    "Right-click yourself for actions here.");
+		return;
+	}
+	d = dir_of(dy, dx);
+	if (dy >= -1 && dy <= 1 && dx >= -1 && dx <= 1) {
+		t = item_at(y, x);
+		if (t == TV_CLOSED_DOOR && !monster_at(y, x))
+			push_dircmd('o', 'o', d);
+		else
+			push_move(d);	/* walks, or attacks a monster */
+		return;
+	}
+	if (!known(y, x) && !monster_at(y, x)) {
+		snprintf(info, sizeof info, "You don't know what is there.");
+		return;
+	}
+	travel_start(y, x);
+	travel_next();
+}
+
+/* ---------------------------------------------------------------- */
+/* the right-click menu                                              */
+
+#define PM_MAX 10
+static int pm_target_y, pm_target_x;
+static struct {
+	int on, x, y, w, n, hot;
+	char label[PM_MAX][24];
+	char keys[PM_MAX][8];
+} pm;
+
+static void pm_add(const char *label, const char *keys)
+{
+	if (pm.n < PM_MAX) {
+		snprintf(pm.label[pm.n], sizeof pm.label[0], "%s", label);
+		snprintf(pm.keys[pm.n], sizeof pm.keys[0], "%s", keys);
+		pm.n++;
+	}
+}
+
+static void pm_add_dir(const char *label, int orig, int rogue, int d)
+{
+	char k[4];
+
+	k[0] = rogue_like_commands ? rogue : orig;
+	k[1] = '0' + d;
+	k[2] = 0;
+	pm_add(label, k);
+}
+
+static void pm_open(int px, int py, int y, int x)
+{
+	int dy = y - char_row, dx = x - char_col, d, t, i, w;
+	char k[4];
+
+	memset(&pm, 0, sizeof pm);
+	t = item_at(y, x);
+	if (dy == 0 && dx == 0) {
+		if (t == TV_UP_STAIR)
+			pm_add("Go up the stairs", "<");
+		if (t == TV_DOWN_STAIR)
+			pm_add("Go down the stairs", ">");
+		pm_add("Search", "s");
+		pm_add("Rest until healed", "R*\r");
+		pm_add("Rest one turn", rogue_like_commands ? "." : "5");
+		pm_add(rogue_like_commands ? "Search mode" : "Search mode",
+		    rogue_like_commands ? "#" : "S");
+	} else if (dy >= -1 && dy <= 1 && dx >= -1 && dx <= 1) {
+		d = dir_of(dy, dx);
+		k[0] = move_key(d); k[1] = 0;
+		pm_add(monster_at(y, x) ? "Attack" : "Step here", k);
+		if (t == TV_CLOSED_DOOR) {
+			pm_add_dir("Open", 'o', 'o', d);
+			pm_add_dir("Jam with a spike", 'j', 'S', d);
+		}
+		if (t == TV_OPEN_DOOR)
+			pm_add_dir("Close", 'c', 'c', d);
+		if (t == TV_VIS_TRAP || t == TV_CHEST)
+			pm_add_dir("Disarm", 'D', 'D', d);
+		if (t == TV_CHEST)
+			pm_add_dir("Open", 'o', 'o', d);
+		pm_add_dir("Bash", 'B', 'f', d);
+		if (rogue_like_commands) {
+			k[0] = move_key(d) & 0x1F; k[1] = 0;
+			pm_add("Tunnel", k);
+		} else
+			pm_add_dir("Tunnel", 'T', 'T', d);
+		pm_add_dir("Look this way", 'l', 'x', d);
+	} else {
+		pm_add("Walk here", "");
+		d = dir_of(dy, dx);
+		pm_add_dir("Look this way", 'l', 'x', d);
+		pm_add_dir("Run this way", '.', '.', d);
+		if (rogue_like_commands) {
+			k[0] = toupper(move_key(d)); k[1] = 0;
+			strcpy(pm.keys[pm.n - 1], k);
+		}
+	}
+	w = 0;
+	for (i = 0; i < pm.n; i++)
+		if ((int)strlen(pm.label[i]) > w)
+			w = strlen(pm.label[i]);
+	pm.w = 8 * w + 16;
+	pm.x = px; pm.y = py;
+	if (pm.x + pm.w > GX_W)
+		pm.x = GX_W - pm.w;
+	if (pm.y + 20 * pm.n + 4 > GX_C900_H)
+		pm.y = GX_C900_H - 20 * pm.n - 4;
+	pm.hot = -1;
+	pm.on = 1;
+	pm_target_y = y; pm_target_x = x;
+}
+
+static int pm_item(int px, int py)
+{
+	if (px < pm.x || px >= pm.x + pm.w || py < pm.y + 2)
+		return -1;
+	py = (py - pm.y - 2) / 20;
+	return py < pm.n ? py : -1;
+}
+
+/* ---------------------------------------------------------------- */
+/* menu lines on a text page                                         */
+
+/* the choices on a text page: "a) Human", "b) a Ration of Food", ... */
+struct choice { int r, c0, c1, letter; };
+static struct choice ch[80];
+static int nch;
+
+static void find_choices(void)
+{
+	int r, i, k, n;
+	const char *s;
+
+	nch = 0;
+	if (!io_pagemode)
+		return;
+	for (r = 0; r < SROWS; r++) {
+		s = io_row(r);
+		n = nch;
+		for (i = 0; i < SCOLS - 1; i++)
+			if (islower((unsigned char)s[i]) && s[i + 1] == ')' &&
+			    (i == 0 || s[i - 1] == ' ') &&
+			    (i + 2 >= SCOLS || s[i + 2] == ' ') &&
+			    nch < (int)(sizeof ch / sizeof ch[0])) {
+				ch[nch].r = r;
+				ch[nch].c0 = i;
+				ch[nch].letter = s[i];
+				nch++;
+			}
+		for (k = n; k < nch; k++) {	/* each runs to the next one */
+			int e = (k + 1 < nch) ? ch[k + 1].c0 : SCOLS;
+			while (e > ch[k].c0 && s[e - 1] == ' ')
+				e--;
+			ch[k].c1 = e;
+		}
+	}
+}
+
+static int choice_at(int px, int py)
+{
+	int r, c, k;
+
+	if (!io_pagemode || py < GX_PG_Y || py >= GX_MAP_PX_H || px < GX_PG_X)
+		return -1;
+	r = (py - GX_PG_Y) / GX_PG_PITCH;
+	c = (px - GX_PG_X) / 8;
+	find_choices();
+	for (k = 0; k < nch; k++)
+		if (ch[k].r == r && c >= ch[k].c0 - 1 && c < ch[k].c1 + 1)
+			return k;
+	return -1;
+}
+
+static int kb_choice = -1;	/* the choice picked with the arrow keys */
+
+static void choice_step(int delta)
+{
+	find_choices();
+	if (nch == 0) {
+		kb_choice = -1;
+		return;
+	}
+	if (kb_choice < 0 || kb_choice >= nch)
+		kb_choice = delta > 0 ? 0 : nch - 1;
+	else
+		kb_choice = (kb_choice + delta + nch) % nch;
+}
+
+/* ---------------------------------------------------------------- */
+/* the toolbar                                                       */
+
+#define BAR_INFO_Y	(GX_C900_H + 4)
+#define BTN_Y		(GX_C900_H + 26)
+#define BTN_H		24
+#define BTN_PER_ROW	11
+#define BTN_W		93
+
+struct button {
+	const char *label;
+	const char *orig, *rogue;	/* keys to send */
+};
+
+static const struct button cmd_buttons[] = {
+	{ "Inventory", "i", "i" },	{ "Equipment", "e", "e" },
+	{ "Wear/Wield", "w", "w" },	{ "Take off", "t", "T" },
+	{ "Drop", "d", "d" },		{ "Eat", "E", "E" },
+	{ "Quaff", "q", "q" },		{ "Read", "r", "r" },
+	{ "Cast", "m", "m" },		{ "Pray", "p", "p" },
+	{ "Fire/Throw", "f", "t" },
+	{ "Search", "s", "s" },		{ "Rest", "R*\r", "R*\r" },
+	{ "Up <", "<", "<" },		{ "Down >", ">", ">" },
+	{ "Map", "M", "M" },		{ "Locate", "L", "W" },
+	{ "Character", "C", "C" },	{ "Messages", "\020", "\020" },
+	{ "Options", "=", "=" },	{ "Help", "?", "?" },
+	{ "Save+Quit", "\030", "\030" },
+};
+
+static const struct button more_buttons[] = {
+	{ "More", " ", " " }, { "Escape", "\033", "\033" },
+};
+static const struct button yn_buttons[] = {
+	{ "Yes", "y", "y" }, { "No", "n", "n" }, { "Escape", "\033", "\033" },
+};
+static const struct button dir_buttons[] = {
+	{ "Escape", "\033", "\033" },
+};
+static const struct button page_buttons[] = {
+	{ "Escape", "\033", "\033" }, { "Space", " ", " " },
+	{ "Enter", "\r", "\r" },
+};
+static const struct button other_buttons[] = {
+	{ "Show list", "*", "*" }, { "Escape", "\033", "\033" },
+	{ "Enter", "\r", "\r" }, { "Space", " ", " " },
+};
+static const struct button text_buttons[] = {
+	{ "Enter", "\r", "\r" }, { "Escape", "\033", "\033" },
+};
+
+static const struct button *buttons(int cx, int *n)
+{
+#define SET(a) do { *n = sizeof(a) / sizeof(a[0]); return a; } while (0)
+	switch (cx) {
+	case CX_CMD:	SET(cmd_buttons);
+	case CX_MORE:	SET(more_buttons);
+	case CX_YN:	SET(yn_buttons);
+	case CX_DIR:	SET(dir_buttons);
+	case CX_PAGE:	SET(page_buttons);
+	case CX_TEXT:	SET(text_buttons);
+	default:	SET(other_buttons);
+	}
+#undef SET
+}
+
+static int button_at(int px, int py, int n)
+{
+	int i;
+
+	if (py < BTN_Y || py >= BTN_Y + 2 * (BTN_H + 2))
+		return -1;
+	i = ((py - BTN_Y) / (BTN_H + 2)) * BTN_PER_ROW + (px - 2) / BTN_W;
+	if (px < 2 || (px - 2) / BTN_W >= BTN_PER_ROW || i >= n)
+		return -1;
+	return i;
+}
+
+static void hint(int cx, char *out, int n)
+{
+	switch (cx) {
+	case CX_CMD:
+		snprintf(out, n, "Click to walk, right-click for actions. "
+		    "Arrows move, Shift+arrow runs.");
+		break;
+	case CX_MORE:	snprintf(out, n, "Click or press Space for more."); break;
+	case CX_YN:	snprintf(out, n, "Answer yes or no."); break;
+	case CX_DIR:	snprintf(out, n, "Click a square, or press an arrow key, for the direction."); break;
+	case CX_PAGE:
+		find_choices();
+		snprintf(out, n, nch ? "Click a choice, or press its letter. "
+		    "Arrow keys and Enter work too." :
+		    "Click or press a key to go on.");
+		break;
+	case CX_TEXT:	snprintf(out, n, "Type, then press Enter."); break;
+	default:	snprintf(out, n, "Choose with a letter, or Show list to pick with the mouse."); break;
+	}
+}
+
+/* drawn over the C900 screen each time the canvas is shown */
+void gui_overlay(void)
+{
+	const struct button *b;
+	int cx = context(), n, i, x, y, hot, r, my, mx;
+	char line[GX_W / 8 + 1];
+
+	if (pm.on && cx != CX_CMD)
+		pm.on = 0;
+
+	/* the toolbar strip */
+	gx_fill(0, GX_C900_H, GX_W, 2, 1);
+	if (info[0] && info_cx < 0)
+		info_cx = cx;
+	if (info[0] && info_cx != cx)
+		info[0] = 0;
+	if (!info[0])
+		info_cx = -1;
+	if (info[0])
+		snprintf(line, sizeof line, "%s", info);
+	else if (on_map(mouse_x, mouse_y, &my, &mx) && !pm.on)
+		describe(my, mx, line, sizeof line);
+	else
+		hint(cx, line, sizeof line);
+	gx_text(4, BAR_INFO_Y, line, 0);
+	b = buttons(cx, &n);
+	hot = button_at(mouse_x, mouse_y, n);
+	for (i = 0; i < n; i++) {
+		const char *lab = b[i].label;
+		x = 2 + (i % BTN_PER_ROW) * BTN_W;
+		y = BTN_Y + (i / BTN_PER_ROW) * (BTN_H + 2);
+		gx_frame(x, y, BTN_W - 2, BTN_H);
+		gx_text(x + (BTN_W - 2 - 8 * (int)strlen(lab)) / 2, y + 4, lab, 0);
+		if (i == hot)
+			gx_xor(x + 1, y + 1, BTN_W - 4, BTN_H - 2);
+	}
+
+	/* the map: the square under the mouse */
+	if (!pm.on && on_map(mouse_x, mouse_y, &my, &mx) &&
+	    (cx == CX_CMD || cx == CX_DIR)) {
+		x = (mouse_x / GX_TILE) * GX_TILE;
+		y = (mouse_y / GX_TILE) * GX_TILE;
+		gx_xor(x, y, GX_TILE, 2);
+		gx_xor(x, y + GX_TILE - 2, GX_TILE, 2);
+		gx_xor(x, y + 2, 2, GX_TILE - 4);
+		gx_xor(x + GX_TILE - 2, y + 2, 2, GX_TILE - 4);
+	}
+
+	/* a text page: the choice under the mouse, or picked with the keys */
+	if (cx == CX_PAGE || cx == CX_OTHER) {
+		r = choice_at(mouse_x, mouse_y);
+		find_choices();
+		if (r < 0 && kb_choice < nch)
+			r = kb_choice;
+		if (r >= 0)
+			gx_xor(GX_PG_X + 8 * ch[r].c0 - 4,
+			    GX_PG_Y + ch[r].r * GX_PG_PITCH - 2,
+			    8 * (ch[r].c1 - ch[r].c0) + 8, 20);
+	}
+
+	/* -more-: the message line is a button too */
+	if (cx == CX_MORE && mouse_y >= GX_MSG_Y && mouse_y < GX_MSG_Y + 18 &&
+	    mouse_y < GX_C900_H)
+		gx_xor(0, GX_MSG_Y - 1, GX_W, 18);
+
+	/* the right-click menu */
+	if (pm.on) {
+		gx_fill(pm.x, pm.y, pm.w, 20 * pm.n + 4, 0);
+		gx_frame(pm.x, pm.y, pm.w, 20 * pm.n + 4);
+		gx_frame(pm.x + 2, pm.y + 2, pm.w - 4, 20 * pm.n);
+		for (i = 0; i < pm.n; i++) {
+			gx_text(pm.x + 8, pm.y + 4 + 20 * i, pm.label[i], 0);
+			if (i == pm.hot)
+				gx_xor(pm.x + 3, pm.y + 3 + 20 * i, pm.w - 6, 18);
+		}
+	}
+}
+
+/* ---------------------------------------------------------------- */
+/* events                                                            */
+
+static int last_kp;	/* the last key was on the keypad: skip its text */
+
+static int keypad_dir(SDL_Keycode k)
+{
+	switch (k) {
+	case SDLK_UP: case SDLK_KP_8:		return 8;
+	case SDLK_DOWN: case SDLK_KP_2:		return 2;
+	case SDLK_LEFT: case SDLK_KP_4:		return 4;
+	case SDLK_RIGHT: case SDLK_KP_6:	return 6;
+	case SDLK_HOME: case SDLK_KP_7:		return 7;
+	case SDLK_PAGEUP: case SDLK_KP_9:	return 9;
+	case SDLK_END: case SDLK_KP_1:		return 1;
+	case SDLK_PAGEDOWN: case SDLK_KP_3:	return 3;
+	case SDLK_KP_5: case SDLK_CLEAR:	return 5;
+	}
+	return 0;
+}
+
+/* a key press; returns 1 if it gave the game a key */
+static int key(SDL_KeyboardEvent *e)
+{
+	SDL_Keycode k = e->keysym.sym;
+	int mod = e->keysym.mod, cx = context(), d;
+
+	last_kp = (k >= SDLK_KP_DIVIDE && k <= SDLK_KP_PERIOD);
+	info[0] = 0;
+	pm.on = 0;
+	if (k == SDLK_F11 || (k == SDLK_RETURN && (mod & KMOD_ALT))) {
+		gx_toggle_fullscreen();
+		return 0;
+	}
+	if (k == SDLK_F1) {
+		push('?');
+		return 1;
+	}
+	d = keypad_dir(k);
+	if (d) {
+		if (cx == CX_PAGE && (d == 8 || d == 2 || d == 4 || d == 6)) {
+			find_choices();
+			if (nch) {
+				choice_step(d == 2 || d == 6 ? 1 : -1);
+				return 0;
+			}
+		}
+		if (cx == CX_CMD) {
+			if (d == 5)
+				push(rogue_like_commands ? '.' : '5');
+			else if (mod & KMOD_SHIFT)
+				push_run(d);
+			else if (mod & KMOD_CTRL)
+				push_tunnel(d);
+			else
+				push_move(d);
+			return 1;
+		}
+		if (cx == CX_DIR || cx == CX_MORE) {
+			if (cx == CX_DIR && d != 5)
+				push('0' + d);
+			else if (cx == CX_MORE)
+				push(' ');
+			return 1;
+		}
+		if (cx != CX_TEXT && (k >= SDLK_KP_1 && k <= SDLK_KP_9)) {
+			last_kp = 0;	/* let the digit through as text */
+			return 0;
+		}
+		return 0;
+	}
+	switch (k) {
+	case SDLK_RETURN: case SDLK_KP_ENTER:
+		find_choices();
+		if ((cx == CX_PAGE || cx == CX_OTHER) && kb_choice >= 0 &&
+		    kb_choice < nch) {
+			push(ch[kb_choice].letter);
+			kb_choice = -1;
+		} else
+			push('\r');
+		return 1;
+	case SDLK_ESCAPE:	push(ESC); kb_choice = -1; return 1;
+	case SDLK_BACKSPACE:	push(CTRL('H')); return 1;
+	case SDLK_DELETE:	push(DELETE); return 1;
+	case SDLK_TAB:		return 0;
+	}
+	if ((mod & KMOD_CTRL) && k >= SDLK_a && k <= SDLK_z) {
+		push((k - SDLK_a + 1));
+		return 1;
+	}
+	return 0;
+}
+
+static int text(const char *t)
+{
+	int n = 0;
+
+	if (last_kp && isdigit((unsigned char)t[0]) && !t[1]) {
+		last_kp = 0;
+		return 0;
+	}
+	for (; *t; t++)
+		if ((unsigned char)*t >= 32 && (unsigned char)*t < 127) {
+			push((unsigned char)*t);
+			n++;
+		}
+	if (n)
+		kb_choice = -1;
+	return n;
+}
+
+/* a mouse click; returns 1 if it gave the game a key */
+static int click(SDL_MouseButtonEvent *e)
+{
+	int cx = context(), n, i, y, x, r;
+	const struct button *b;
+
+	mouse_x = e->x; mouse_y = e->y;
+	info[0] = 0;
+	if (pm.on) {
+		i = pm_item(e->x, e->y);
+		pm.on = 0;
+		if (i < 0 || e->button != SDL_BUTTON_LEFT)
+			return 0;
+		if (pm.keys[i][0] == 0) {	/* walk here */
+			travel_start(pm_target_y, pm_target_x);
+			travel_next();
+		} else
+			pushs(pm.keys[i]);
+		return 1;
+	}
+	b = buttons(cx, &n);
+	if ((i = button_at(e->x, e->y, n)) >= 0) {
+		if (e->button == SDL_BUTTON_LEFT) {
+			pushs(rogue_like_commands ? b[i].rogue : b[i].orig);
+			return 1;
+		}
+		return 0;
+	}
+	if (e->button == SDL_BUTTON_RIGHT && cx != CX_CMD && cx != CX_TEXT) {
+		push(cx == CX_MORE ? ' ' : ESC);	/* right-click backs out */
+		return 1;
+	}
+	if (cx == CX_MORE && e->y >= GX_MSG_Y - 20 && e->y < GX_C900_H) {
+		push(' ');
+		return 1;
+	}
+	if (cx == CX_PAGE || cx == CX_OTHER) {
+		r = choice_at(e->x, e->y);
+		if (r >= 0) {
+			push(ch[r].letter);
+			kb_choice = -1;
+			return 1;
+		}
+		find_choices();
+		if (cx == CX_PAGE && nch == 0 && e->button == SDL_BUTTON_LEFT &&
+		    e->y < GX_C900_H) {
+			push(' ');	/* "press any key" pages */
+			return 1;
+		}
+		return 0;
+	}
+	if (!on_map(e->x, e->y, &y, &x))
+		return 0;
+	if (cx == CX_DIR) {
+		i = dir_of(y - char_row, x - char_col);
+		if (i) {
+			push('0' + i);
+			return 1;
+		}
+		return 0;
+	}
+	if (cx != CX_CMD)
+		return 0;
+	if (e->button == SDL_BUTTON_RIGHT) {
+		pm_open(e->x, e->y, y, x);
+		return 0;
+	}
+	if (e->button == SDL_BUTTON_LEFT) {
+		map_click(y, x);
+		return kq_head != kq_tail;
+	}
+	return 0;
+}
+
+static int n_click;
+
+/* handle one event; returns 1 if the player gave the game input */
+static int event(SDL_Event *e)
+{
+	switch (e->type) {
+	case SDL_QUIT:
+		quitting = 1;
+		return 1;
+	case SDL_KEYDOWN:
+		if (tr_on)
+			travel_stop(NULL);
+		return key(&e->key);
+	case SDL_TEXTINPUT:
+		return text(e->text.text);
+	case SDL_MOUSEMOTION:
+		mouse_x = e->motion.x; mouse_y = e->motion.y;
+		if (pm.on)
+			pm.hot = pm_item(mouse_x, mouse_y);
+		if (info[0] && !tr_on)
+			info[0] = 0;
+		gx_present();
+		return 0;
+	case SDL_MOUSEBUTTONDOWN:
+		if (tr_on) {
+			travel_stop(NULL);
+			if (context() != CX_CMD)
+				return 1;
+		}
+		n_click = click(&e->button);
+		gx_present();
+		return n_click;
+	case SDL_WINDOWEVENT:
+		gx_present();
+		return 0;
+	}
+	return 0;
+}
+
+
+/* ---------------------------------------------------------------- */
+/* scripted input, for automated tests                               */
+/*
+ * With MACMORIA_SCRIPT=file the window takes its input from the file,
+ * one command per line, fed through the same event handling as a real
+ * keyboard and mouse:
+ *   keys TEXT     raw keys for the game (\r \e \\ escapes)
+ *   key NAME [shift|ctrl]   an SDL key, e.g. "key Up shift"
+ *   click X Y [right]       a mouse click at canvas pixel X, Y
+ *   move X Y      the mouse moves to X, Y
+ *   shot FILE     save the canvas as a PGM picture
+ * At the end of the file the window "closes", which saves the game.
+ */
+static FILE *script;
+static char *p_s;
+static int script_tried;
+
+static int scripted(void)
+{
+	char *p;
+
+	if (!script_tried) {
+		script_tried = 1;
+		if ((p = getenv("MACMORIA_SCRIPT")) != NULL)
+			script = fopen(p, "r");
+	}
+	return script != NULL;
+}
+
+static void script_step(void)
+{
+	char line[512], a[256], b[64], c[64];
+	SDL_Event e;
+	int n;
+
+	if (fgets(line, sizeof line, script) == NULL) {
+		quitting = 1;
+		return;
+	}
+	line[strcspn(line, "\r\n")] = 0;
+	memset(&e, 0, sizeof e);
+	a[0] = b[0] = c[0] = 0;
+	if (!strncmp(line, "keys ", 5)) {
+		for (p_s = line + 5; *p_s; p_s++) {
+			if (*p_s == '\\' && p_s[1]) {
+				p_s++;
+				push(*p_s == 'r' ? '\r' : *p_s == 'e' ? ESC :
+				    *p_s == 'n' ? '\n' : *p_s);
+			} else
+				push((unsigned char)*p_s);
+		}
+		return;
+	}
+	n = sscanf(line, "%255s %63s %63s", a, b, c);
+	if (n >= 2 && !strcmp(a, "key")) {
+		e.type = SDL_KEYDOWN;
+		e.key.keysym.sym = SDL_GetKeyFromName(b);
+		if (!strcmp(c, "shift")) e.key.keysym.mod = KMOD_LSHIFT;
+		if (!strcmp(c, "ctrl")) e.key.keysym.mod = KMOD_LCTRL;
+		event(&e);
+	} else if (n >= 3 && (!strcmp(a, "click") || !strcmp(a, "move"))) {
+		mouse_x = atoi(b); mouse_y = atoi(c);
+		e.type = SDL_MOUSEMOTION;
+		e.motion.x = mouse_x; e.motion.y = mouse_y;
+		event(&e);
+		if (!strcmp(a, "click")) {
+			memset(&e, 0, sizeof e);
+			e.type = SDL_MOUSEBUTTONDOWN;
+			e.button.x = mouse_x; e.button.y = mouse_y;
+			e.button.button = strstr(line, "right") ?
+			    SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+			event(&e);
+		}
+	} else if (n >= 3 && !strcmp(a, "clickrel")) {
+		/* test helper: click DX, DY squares from the player */
+		int x = (char_col + atoi(b) - panel_col_prt - io_map_ox) *
+		    GX_TILE + 16;
+		int y = (char_row + atoi(c) - panel_row_prt - io_map_oy) *
+		    GX_TILE + 16;
+		mouse_x = x; mouse_y = y;
+		e.type = SDL_MOUSEMOTION;
+		e.motion.x = x; e.motion.y = y;
+		event(&e);
+		memset(&e, 0, sizeof e);
+		e.type = SDL_MOUSEBUTTONDOWN;
+		e.button.x = x; e.button.y = y;
+		e.button.button = strstr(line, "right") ?
+		    SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+		event(&e);
+	} else if (n >= 2 && !strcmp(a, "clickobj")) {
+		/* test helper: click the nearest down stair, up stair or
+		 * store entrance, wherever it is on screen */
+		int y, x, want, by = -1, bx = -1, bd = 1 << 30;
+		want = !strcmp(b, "self") ? -1 : !strcmp(b, "down") ? TV_DOWN_STAIR :
+		    !strcmp(b, "up") ? TV_UP_STAIR : TV_STORE_DOOR;
+		for (y = 0; y < cur_height; y++)
+			for (x = 0; x < cur_width; x++) {
+				int dd = (y - char_row) * (y - char_row) +
+				    (x - char_col) * (x - char_col);
+				if (((want < 0 && dd == 0) || (want > 0 &&
+				    item_at(y, x) == want)) && dd < bd) {
+					bd = dd; by = y; bx = x;
+				}
+			}
+		if (by >= 0) {
+			x = (bx - panel_col_prt - io_map_ox) * GX_TILE + 16;
+			y = (by - panel_row_prt - io_map_oy) * GX_TILE + 16;
+			/* off screen: head for the edge of the view that way */
+			if (x < 16) x = 16;
+			if (y < 16) y = 16;
+			if (x > GX_MAPW * GX_TILE - 16) x = GX_MAPW * GX_TILE - 16;
+			if (y > GX_MAP_PX_H - 16) y = GX_MAP_PX_H - 16;
+			{
+				snprintf(line, sizeof line, "click %d %d", x, y);
+				fprintf(stderr, "clickobj %s -> %s\n", b, line);
+				mouse_x = x; mouse_y = y;
+				e.type = SDL_MOUSEBUTTONDOWN;
+				e.button.x = x; e.button.y = y;
+				e.button.button = SDL_BUTTON_LEFT;
+				event(&e);
+			}
+		} else
+			fprintf(stderr, "clickobj %s: none known\n", b);
+	} else if (n >= 2 && !strcmp(a, "shot"))
+		gx_save(b);
+}
+
+int gui_getkey(void)
+{
+	SDL_Event e;
+	int c;
+
+	for (;;) {
+		if (quitting)
+			return -1;
+		if ((c = pop()) >= 0)
+			return c;
+		if (tr_on && context() == CX_CMD) {
+			while (SDL_PollEvent(&e))
+				event(&e);
+			if (tr_on && !quitting && kq_head == kq_tail)
+				travel_next();
+			continue;
+		}
+		if (tr_on && context() != CX_CMD)
+			travel_stop(NULL);
+		gx_present();
+		if (scripted())
+			script_step();
+		else if (SDL_WaitEvent(&e))
+			event(&e);
+	}
+}
+
+/* while resting, running or repeating: did the player do anything? */
+int gui_poll(void)
+{
+	SDL_Event e;
+	int got = 0;
+	static Uint32 last;
+
+	if (scripted())
+		return 0;
+	while (SDL_PollEvent(&e)) {
+		if (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN ||
+		    e.type == SDL_QUIT) {
+			if (e.type == SDL_QUIT)
+				quitting = 1;
+			got = 1;
+		} else
+			event(&e);
+	}
+	if (got)
+		clear_queue();
+	/* keep the window live during long rests */
+	if (SDL_GetTicks() - last > 50) {
+		gx_present();
+		last = SDL_GetTicks();
+	}
+	return got;
+}

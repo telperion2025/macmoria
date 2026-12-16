@@ -1,0 +1,64 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMACMORIA_BUNDLE_SDL=ON
+      - run: cmake --build build -j4
+      - run: tests/smoke.sh "$PWD/build/macmoria"
+      - name: package
+        run: |
+          mkdir -p MacMoria-linux && cp build/macmoria MacMoria-linux/ && cp -r data MacMoria-linux/
+          cp README.md COPYING MacMoria-linux/
+          tar czf MacMoria-linux-x86_64.tar.gz MacMoria-linux
+      - uses: actions/upload-artifact@v4
+        with: { name: MacMoria-linux, path: MacMoria-linux-x86_64.tar.gz }
+      - uses: actions/upload-artifact@v4
+        with: { name: screenshots-linux, path: smoke-out/*.pgm }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMACMORIA_BUNDLE_SDL=ON -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - run: cmake --build build -j4
+      - run: tests/smoke.sh "$PWD/build/MacMoria.app/Contents/MacOS/MacMoria"
+      - name: package
+        run: |
+          codesign --force --deep -s - build/MacMoria.app
+          ditto -c -k --keepParent build/MacMoria.app MacMoria-macos.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: MacMoria-macos, path: MacMoria-macos.zip }
+      - uses: actions/upload-artifact@v4
+        with: { name: screenshots-macos, path: smoke-out/*.pgm }
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMACMORIA_BUNDLE_SDL=ON
+      - run: cmake --build build
+      - run: tests/smoke.sh "$PWD/build/macmoria.exe"
+      - name: package
+        run: |
+          mkdir -p MacMoria-windows && cp build/macmoria.exe MacMoria-windows/MacMoria.exe
+          cp -r data MacMoria-windows/ && cp README.md COPYING MacMoria-windows/
+      - uses: actions/upload-artifact@v4
+        with: { name: MacMoria-windows, path: MacMoria-windows }
+      - uses: actions/upload-artifact@v4
+        with: { name: screenshots-windows, path: smoke-out/*.pgm }

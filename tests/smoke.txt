@@ -1,0 +1,24 @@
+# Smoke test: make a character with the mouse, walk with keys and
+# clicks, open a menu from the toolbar, then close the window (which
+# saves). Run with SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT=tests/smoke.txt
+# MACMORIA_HOME=<dir> macmoria -n ; see the workflow for the checks.
+keys \r
+move 100 530
+shot shot-1-race.pgm
+click 100 530
+keys m
+key Escape
+click 120 530
+keys Tester\r
+keys \e
+shot shot-2-town.pgm
+key Left
+key Up shift
+clickrel 2 1
+clickrel -1 0 right
+shot shot-3-menu.pgm
+key Escape
+click 510 838
+click 46 838
+shot shot-4-eat.pgm
+keys \e
