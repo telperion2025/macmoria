@@ -18,14 +18,16 @@ test -s "$out/home/moria-save" || { echo "FAIL: no save file"; exit 1; }
 test -s "$out/shot-2-town.pgm" || { echo "FAIL: no screenshot"; exit 1; }
 # start again without -n: the saved character must load
 SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/reload.txt" \
-  MACMORIA_HOME="$out/home" "$prog"
+  MACMORIA_HOME="$out/home" "$prog" 2>"$out/reload-trace.txt"
 test -s "$out/shot-5-reload.pgm" || { echo "FAIL: saved game did not load"; exit 1; }
+# the game must be back in the town, waiting for a command (cx=0)
+grep -q "cx=0 .*Town level" "$out/reload-trace.txt" ||
+  { echo "FAIL: saved game did not load:"; cat "$out/reload-trace.txt"; exit 1; }
 # the map view follows the window size
-ls -l "$out/home"
-rc=0
 SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/resize.txt" \
-  MACMORIA_HOME="$out/home" "$prog" 2>"$out/resize-stderr.txt" || rc=$?
-echo "resize run: exit $rc"; cat "$out/resize-stderr.txt"; ls -l "$out/home" "$out"
+  MACMORIA_HOME="$out/home" "$prog" 2>"$out/resize-trace.txt"
+grep -q "cx=0 .*Town level" "$out/resize-trace.txt" ||
+  { echo "FAIL: resize run: saved game did not load:"; cat "$out/resize-trace.txt"; exit 1; }
 size() { sed -n 2p "$1"; }
 test "$(size "$out/shot-10-classic.pgm")" = "1024 880" || { echo "FAIL: classic canvas is $(size "$out/shot-10-classic.pgm")"; exit 1; }
 test "$(size "$out/shot-11-wide.pgm")" = "1856 976" || { echo "FAIL: wide canvas is $(size "$out/shot-11-wide.pgm")"; exit 1; }

@@ -1281,8 +1281,9 @@ void wizard_create();
 
 #endif
 
-#ifdef unix
-/* call functions which expand tilde before calling open/fopen */
+#if defined(unix) || defined(MACMORIA)
+/* call functions which expand tilde before calling open/fopen; for
+   MacMORIA these also open every file in binary mode on Windows */
 #define open topen
 #define fopen tfopen
 #endif

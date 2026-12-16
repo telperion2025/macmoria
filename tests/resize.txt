@@ -2,7 +2,6 @@
 # then widen the window to room for 50 x 22 squares (1856 x 976), walk
 # by click there, then shrink it back. Loads the character smoke.txt
 # saved.
-shot shot-10-start.pgm
 keys \r
 keys \e
 shot shot-10-classic.pgm

@@ -107,6 +107,7 @@ All are portability or safety fixes. None touches game logic.
 | `variable.c`, `externs.h` | `savefile` widened from 80 to 1024 characters, because modern app-data paths are long |
 | `save.c` | four `sprintf`s that include the save path are now `snprintf(temp, sizeof temp, …)`. This fixed a crash when loading a game from a long path. |
 | `death.c`, `misc1.c` | `long time()` declaration skipped on Windows (`time_t` is 64-bit there) |
+| `externs.h` | `open`/`fopen` go through `topen`/`tfopen` in `sys.c` under `MACMORIA` too, not only when `unix` is defined. MinGW doesn't define `unix`, so Windows wrote and read the save file in text mode and could not load it ("Error during reading of file"). |
 
 `umoria/io.c` was removed (replaced by `src/io_desk.c`), and Umoria's
 `unix/unix.c` is replaced by `src/sys.c`.
@@ -188,7 +189,10 @@ Roughly in order of value:
 ## Working notes
 
 - **Scripted testing:** run with `SDL_VIDEODRIVER=dummy
-  MACMORIA_SCRIPT=file`. Commands are `keys`, `key NAME [shift|ctrl]`,
+  MACMORIA_SCRIPT=file`. `MACMORIA_TRACE=1` logs the message and status
+  lines to stderr each time the game waits for a key; `smoke.sh` uses it
+  to check that a saved game really loads (a screenshot alone didn't
+  show that the Windows load was failing). Commands are `keys`, `key NAME [shift|ctrl]`,
   `click X Y [right]`, `move X Y`, `shot FILE.pgm`, and the test helpers
   `clickrel DX DY [right]`, `clickobj down|up|store|self` and
   `resize W H`. At the end of the script the window "closes", which
