@@ -99,7 +99,11 @@ static void relayout(void)
 	map_for(ow / s, oh / s, &mw, &mh);
 	if (mw == gx_mapw && mh == gx_maph)
 		return;
-	set_map(mw, mh);
+	if (set_map(mw, mh) < 0) {
+		/* no texture that big: stay at the C900 size from now on */
+		fixed_map = 1;
+		set_map(GX_MAPW_MIN, GX_MAPH_MIN);
+	}
 	io_repaint();
 }
 
@@ -332,6 +336,8 @@ void gx_present(void)
 	if (ren == NULL)
 		return;
 	relayout();
+	if (tex == NULL)
+		return;
 	/* whole multiples when the window is big enough, else fit it */
 	if (SDL_GetRendererOutputSize(ren, &ow, &oh) == 0)
 		SDL_RenderSetIntegerScale(ren,

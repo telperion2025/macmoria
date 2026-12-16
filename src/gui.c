@@ -468,12 +468,44 @@ static int lvmap_cell(int px, int py, int *r, int *c)
 /* the square to walk to for map cell r, c: stairs or a shop door if
  * the block has one, else the known floor nearest its middle. Returns
  * 1 with y, x set, or 0 (and why in *why) */
+/* the squares a walk from the player could end on: reached over known
+ * ground, the same way path_step() searches (stairs, doors, traps and
+ * monsters only as the last square) */
+static unsigned char reach[MAX_HEIGHT][MAX_WIDTH];
+
+static void find_reach(void)
+{
+	static int qy[MAX_HEIGHT * MAX_WIDTH], qx[MAX_HEIGHT * MAX_WIDTH];
+	int h = 0, t = 0, d, y, x, ny, nx;
+
+	memset(reach, 0, sizeof reach);
+	reach[char_row][char_col] = 1;
+	qy[t] = char_row; qx[t++] = char_col;
+	while (h < t) {
+		y = qy[h]; x = qx[h++];
+		for (d = 1; d <= 9; d++) {
+			if (d == 5)
+				continue;
+			ny = y + ddy[d]; nx = x + ddx[d];
+			if (ny < 0 || nx < 0 || ny >= cur_height ||
+			    nx >= cur_width || reach[ny][nx] ||
+			    !passable(ny, nx))
+				continue;
+			reach[ny][nx] = 1;
+			if (!avoid(ny, nx)) {
+				qy[t] = ny; qx[t++] = nx;
+			}
+		}
+	}
+}
+
 static int lvmap_target(int r, int c, int *ty, int *tx, const char **why)
 {
 	int y0 = (r - 1) * MAP_RATIO, x0 = (c - 1) * MAP_RATIO;
 	int y, x, t, d, best = -1, bd = 1 << 30;
 
 	*why = "You don't know of a way into that part of the level.";
+	find_reach();
 	for (y = y0; y < y0 + MAP_RATIO && y < cur_height; y++)
 		for (x = x0; x < x0 + MAP_RATIO && x < cur_width; x++) {
 			if (y == char_row && x == char_col) {
@@ -482,6 +514,10 @@ static int lvmap_target(int r, int c, int *ty, int *tx, const char **why)
 			}
 			if (!passable(y, x))
 				continue;
+			if (!reach[y][x]) {
+				*why = "There is no known way there.";
+				continue;
+			}
 			t = item_at(y, x);
 			if (t == TV_UP_STAIR || t == TV_DOWN_STAIR ||
 			    t == TV_STORE_DOOR)
@@ -1304,8 +1340,10 @@ int gui_getkey(void)
 			pend_on = 0;
 			travel_start(pend_y, pend_x);
 		}
-		if (pend_on && !io_mapmode && context() != CX_MORE)
-			pend_on = 0;	/* something else came up */
+		c = context();
+		if (pend_on && !io_mapmode && (c == CX_YN || c == CX_DIR ||
+		    c == CX_TEXT || c == CX_PAGE))
+			pend_on = 0;	/* the game is asking something else */
 		if (tr_on && context() == CX_CMD) {
 			while (SDL_PollEvent(&e))
 				event(&e);
