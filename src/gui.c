@@ -1136,11 +1136,33 @@ static void script_step(void)
 		gx_save(b);
 }
 
+/* MACMORIA_TRACE=1: log what the game shows each time it asks for a
+ * key, to stderr (for following a scripted test in CI logs) */
+static void trace(void)
+{
+	static int on = -1;
+	char m[SCOLS + 1], b[SCOLS + 1];
+	int n;
+
+	if (on < 0)
+		on = getenv("MACMORIA_TRACE") != NULL;
+	if (!on)
+		return;
+	snprintf(m, sizeof m, "%s", io_row(0));
+	snprintf(b, sizeof b, "%s", io_row(SROWS - 1));
+	for (n = (int)strlen(m); n > 0 && m[n - 1] == ' '; n--) m[n - 1] = 0;
+	for (n = (int)strlen(b); n > 0 && b[n - 1] == ' '; n--) b[n - 1] = 0;
+	fprintf(stderr, "[key? cx=%d page=%d] %s | %s\n", context(),
+	    io_pagemode, m, b);
+	fflush(stderr);
+}
+
 int gui_getkey(void)
 {
 	SDL_Event e;
 	int c;
 
+	trace();
 	for (;;) {
 		if (quitting)
 			return -1;

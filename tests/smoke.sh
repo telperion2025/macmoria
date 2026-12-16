@@ -17,13 +17,13 @@ SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/smoke.txt" \
 test -s "$out/home/moria-save" || { echo "FAIL: no save file"; exit 1; }
 test -s "$out/shot-2-town.pgm" || { echo "FAIL: no screenshot"; exit 1; }
 # start again without -n: the saved character must load
-SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/reload.txt" \
+SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/reload.txt" \
   MACMORIA_HOME="$out/home" "$prog"
 test -s "$out/shot-5-reload.pgm" || { echo "FAIL: saved game did not load"; exit 1; }
 # the map view follows the window size
 ls -l "$out/home"
 rc=0
-SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/resize.txt" \
+SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/resize.txt" \
   MACMORIA_HOME="$out/home" "$prog" 2>"$out/resize-stderr.txt" || rc=$?
 echo "resize run: exit $rc"; cat "$out/resize-stderr.txt"; ls -l "$out/home" "$out"
 size() { sed -n 2p "$1"; }
