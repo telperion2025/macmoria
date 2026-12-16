@@ -749,8 +749,8 @@ void enter_store(int);
 void uexit (int);
 #endif
 
-#ifdef unix
-/* unix.c */
+#if defined(unix) || defined(MACMORIA)
+/* unix.c (sys.c in MacMoria) */
 int check_input(int);
 #if 0
 int system_cmd(char *);
@@ -1257,8 +1257,8 @@ void enter_store();
 void uexit ();
 #endif
 
-#ifdef unix
-/* unix.c */
+#if defined(unix) || defined(MACMORIA)
+/* unix.c (sys.c in MacMoria) */
 int check_input();
 #if 0
 int system_cmd();
