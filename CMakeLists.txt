@@ -50,6 +50,18 @@ endif()
 set_target_properties(macmoria PROPERTIES C_STANDARD 90 C_EXTENSIONS ON)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(macmoria PRIVATE -w -fno-strict-aliasing)
+  # newer compilers make some of these hard errors; for Umoria they are
+  # only the old style (int signal handlers, implicit declarations)
+  include(CheckCCompilerFlag)
+  foreach(flag incompatible-function-pointer-types return-mismatch
+      return-type implicit-function-declaration implicit-int int-conversion
+      incompatible-pointer-types)
+    string(MAKE_C_IDENTIFIER "HAVE_W_${flag}" var)
+    check_c_compiler_flag("-Wno-error=${flag}" ${var})
+    if(${var})
+      target_compile_options(macmoria PRIVATE "-Wno-error=${flag}")
+    endif()
+  endforeach()
   if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 14)
     target_compile_options(macmoria PRIVATE -fpermissive)
   endif()

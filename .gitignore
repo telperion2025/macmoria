@@ -1,5 +1,6 @@
-build*/
-dbg/
-win*/
+/build*/
+/dbg/
+/win/
+/winb/
 smoke-out/
 *.pgm
