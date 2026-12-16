@@ -8,10 +8,18 @@
  * to the window by whole multiples, with nearest-neighbour sampling, so
  * the 1-bit art stays crisp.
  *
+ * The map view grows with the window. The scale is the largest whole
+ * multiple at which the classic C900 canvas fits; whatever room is left
+ * at that scale shows more squares, a whole tile at a time, up to the
+ * 66 x 22 that Umoria draws. A window at the classic size (or smaller)
+ * is the C900 screen, pixel for pixel.
+ * MACMORIA_MAP=COLSxROWS fixes the map size instead (used by the tests).
+ *
  * Copyright (C) 2026; GPL-3.0-or-later, like the Umoria sources.
  */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <SDL.h>
 #include "c9gfx.h"
 
@@ -23,10 +31,13 @@ void gui_overlay(void);		/* gui.c */
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *tex;
-static unsigned char fb[GX_H][GX_W];	/* 0 or 1 */
-static Uint32 rgba[GX_H * GX_W];
+int gx_mapw = GX_MAPW_MIN, gx_maph = GX_MAPH_MIN;
 
-static unsigned char mapt[GX_MAPH][GX_MAPW];
+static unsigned char fb[GX_H_MAX][GX_W_MAX];	/* 0 or 1; GX_W x GX_H used */
+static Uint32 rgba[GX_H_MAX * GX_W_MAX];
+static int fixed_map;		/* MACMORIA_MAP set: don't follow the window */
+
+static unsigned char mapt[GX_MAPH_MAX][GX_MAPW_MAX];
 static char ptext[GX_PROWS][GX_PCOLS];
 static char mtext[GX_MROWS][GX_MCOLS];
 static char pgtext[GX_PGROWS][GX_PGCOLS];
@@ -36,19 +47,83 @@ static int pgmode;
 #define INK	0xFFE8E8E8u
 #define PAPER	0xFF000000u
 
+static int clamp(int v, int lo, int hi)
+{
+	return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* the largest whole scale at which the classic canvas fits w x h */
+static int fit_scale(int w, int h)
+{
+	int s = 1;
+
+	while (GX_CLASSIC_W * (s + 1) <= w && GX_CLASSIC_H * (s + 1) <= h)
+		s++;
+	return s;
+}
+
+/* the map size that fills w x h canvas pixels */
+static void map_for(int w, int h, int *mw, int *mh)
+{
+	*mw = clamp((w - GX_PANEL_W) / GX_TILE, GX_MAPW_MIN, GX_MAPW_MAX);
+	*mh = clamp((h - GX_LOWER_H - GX_BAR_H) / GX_TILE,
+	    GX_MAPH_MIN, GX_MAPH_MAX);
+}
+
+/* use a mw x mh map; returns 0, or -1 if the texture can't be made */
+static int set_map(int mw, int mh)
+{
+	if (tex != NULL && mw == gx_mapw && mh == gx_maph)
+		return 0;
+	gx_mapw = mw;
+	gx_maph = mh;
+	memset(mapt, 0, sizeof mapt);
+	if (ren == NULL)
+		return 0;
+	if (tex)
+		SDL_DestroyTexture(tex);
+	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
+	    SDL_TEXTUREACCESS_STREAMING, GX_W, GX_H);
+	SDL_RenderSetLogicalSize(ren, GX_W, GX_H);
+	return tex == NULL ? -1 : 0;
+}
+
+/* after the window changes size: show as many squares as now fit */
+static void relayout(void)
+{
+	int ow, oh, s, mw, mh;
+
+	if (fixed_map || SDL_GetRendererOutputSize(ren, &ow, &oh) != 0)
+		return;
+	s = fit_scale(ow, oh);
+	map_for(ow / s, oh / s, &mw, &mh);
+	if (mw == gx_mapw && mh == gx_maph)
+		return;
+	set_map(mw, mh);
+	io_repaint();
+}
+
 int gx_open(void)
 {
 	SDL_DisplayMode dm;
-	int scale = 1, r, c;
+	int scale = 1, mw = GX_MAPW_MIN, mh = GX_MAPH_MIN;
+	const char *e = getenv("MACMORIA_MAP");
 
 	SDL_SetMainReady();
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0)
 		return -1;
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
-	if (SDL_GetDesktopDisplayMode(0, &dm) == 0)
-		while (GX_W * (scale + 1) <= dm.w - 64 &&
-		    GX_H * (scale + 1) <= dm.h - 96)
-			scale++;
+	if (e != NULL && sscanf(e, "%dx%d", &mw, &mh) == 2) {
+		fixed_map = 1;
+		mw = clamp(mw, GX_MAPW_MIN, GX_MAPW_MAX);
+		mh = clamp(mh, GX_MAPH_MIN, GX_MAPH_MAX);
+	} else if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
+		/* as big a window as the desktop has room for */
+		scale = fit_scale(dm.w - 64, dm.h - 96);
+		map_for((dm.w - 64) / scale, (dm.h - 96) / scale, &mw, &mh);
+	}
+	gx_mapw = mw;
+	gx_maph = mh;
 	win = SDL_CreateWindow("MacMoria", SDL_WINDOWPOS_CENTERED,
 	    SDL_WINDOWPOS_CENTERED, GX_W * scale, GX_H * scale,
 	    SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -59,19 +134,13 @@ int gx_open(void)
 		ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
 	if (ren == NULL)
 		return -1;
-	SDL_RenderSetLogicalSize(ren, GX_W, GX_H);
 	SDL_RenderSetIntegerScale(ren, SDL_TRUE);
-	SDL_SetWindowMinimumSize(win, GX_W / 2, GX_H / 2);
-	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
-	    SDL_TEXTUREACCESS_STREAMING, GX_W, GX_H);
-	if (tex == NULL)
+	SDL_SetWindowMinimumSize(win, GX_CLASSIC_W / 2, GX_CLASSIC_H / 2);
+	if (set_map(mw, mh) < 0)
 		return -1;
 	SDL_StartTextInput();
 	gx_clrpanel();
 	gx_clrmsg();
-	for (r = 0; r < GX_MAPH; r++)
-		for (c = 0; c < GX_MAPW; c++)
-			mapt[r][c] = 0;
 	return 0;
 }
 
@@ -90,6 +159,11 @@ void gx_toggle_fullscreen(void)
 
 	SDL_SetWindowFullscreen(win,
 	    (f & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+}
+
+void gx_resize_window(int w, int h)
+{
+	SDL_SetWindowSize(win, w, h);
 }
 
 void gx_redraw(void) { }
@@ -230,7 +304,8 @@ static void c900(void)
 {
 	int r, x, y;
 
-	memset(fb, 0, sizeof fb);
+	for (r = 0; r < GX_H; r++)
+		memset(fb[r], 0, GX_W);
 	if (pgmode) {
 		for (r = 0; r < GX_PGROWS; r++)
 			textrow(GX_PG_X, GX_PG_Y + r * GX_PG_PITCH,
@@ -240,7 +315,7 @@ static void c900(void)
 			for (x = 0; x < GX_MAPW; x++)
 				tile(x, y, mapt[y][x]);
 	}
-	gx_fill(772, 0, 2, GX_MAP_PX_H, 1);		/* panel rule */
+	gx_fill(GX_MAP_PX_W + 4, 0, 2, GX_MAP_PX_H, 1);	/* panel rule */
 	for (r = 0; r < GX_PROWS; r++)
 		if (GX_PANEL_Y + r * GX_ROW_PITCH + 16 <= GX_MAP_PX_H)
 			textrow(GX_PANEL_X, GX_PANEL_Y + r * GX_ROW_PITCH,
@@ -252,21 +327,20 @@ static void c900(void)
 
 void gx_present(void)
 {
-	int i;
-	const unsigned char *p = &fb[0][0];
-
-	int ow, oh;
+	int i, j, ow, oh;
 
 	if (ren == NULL)
 		return;
+	relayout();
 	/* whole multiples when the window is big enough, else fit it */
 	if (SDL_GetRendererOutputSize(ren, &ow, &oh) == 0)
 		SDL_RenderSetIntegerScale(ren,
 		    (ow >= GX_W && oh >= GX_H) ? SDL_TRUE : SDL_FALSE);
 	c900();
 	gui_overlay();
-	for (i = 0; i < GX_W * GX_H; i++)
-		rgba[i] = p[i] ? INK : PAPER;
+	for (j = 0; j < GX_H; j++)
+		for (i = 0; i < GX_W; i++)
+			rgba[j * GX_W + i] = fb[j][i] ? INK : PAPER;
 	SDL_UpdateTexture(tex, NULL, rgba, GX_W * 4);
 	SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
 	SDL_RenderClear(ren);
@@ -283,15 +357,16 @@ void gx_flush(void)
 int gx_save(const char *path)
 {
 	FILE *f = fopen(path, "wb");
-	int i;
+	int i, j;
 
 	if (f == NULL)
 		return -1;
 	c900();
 	gui_overlay();
 	fprintf(f, "P5\n%d %d\n255\n", GX_W, GX_H);
-	for (i = 0; i < GX_W * GX_H; i++)
-		fputc((&fb[0][0])[i] ? 232 : 0, f);
+	for (j = 0; j < GX_H; j++)
+		for (i = 0; i < GX_W; i++)
+			fputc(fb[j][i] ? 232 : 0, f);
 	fclose(f);
 	return 0;
 }

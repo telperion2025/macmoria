@@ -20,4 +20,17 @@ test -s "$out/shot-2-town.pgm" || { echo "FAIL: no screenshot"; exit 1; }
 SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/reload.txt" \
   MACMORIA_HOME="$out/home" "$prog"
 test -s "$out/shot-5-reload.pgm" || { echo "FAIL: saved game did not load"; exit 1; }
+# the map view follows the window size
+SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/resize.txt" \
+  MACMORIA_HOME="$out/home" "$prog"
+size() { sed -n 2p "$1"; }
+test "$(size "$out/shot-10-classic.pgm")" = "1024 880" || { echo "FAIL: classic canvas is $(size "$out/shot-10-classic.pgm")"; exit 1; }
+test "$(size "$out/shot-11-wide.pgm")" = "1856 976" || { echo "FAIL: wide canvas is $(size "$out/shot-11-wide.pgm")"; exit 1; }
+test "$(size "$out/shot-12-back.pgm")" = "1024 880" || { echo "FAIL: canvas did not shrink back"; exit 1; }
+# the biggest map view, 66 x 22: a new character, clicks and toolbar
+mkdir -p "$out/big"
+SDL_VIDEODRIVER=dummy MACMORIA_MAP=66x22 MACMORIA_SCRIPT="$here/bigmap.txt" \
+  MACMORIA_HOME="$out/big" "$prog" -n
+test -s "$out/big/moria-save" || { echo "FAIL: big map: no save file"; exit 1; }
+test "$(size "$out/shot-9-bigstairs.pgm")" = "2368 976" || { echo "FAIL: big canvas is $(size "$out/shot-9-bigstairs.pgm")"; exit 1; }
 echo "smoke test passed: $(ls "$out"/*.pgm | wc -l) screenshots, save file written"

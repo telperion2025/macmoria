@@ -1,0 +1,22 @@
+# The larger map view: run with MACMORIA_MAP=66x22 (see smoke.sh).
+# Makes a character, walks by click to the far side of the view and
+# to the down stairs, and uses the toolbar, whose place depends on the
+# map size (66 x 22: the canvas is 2368 x 976, buttons from y = 922).
+keys \r
+click 100 530
+keys m
+key Escape
+click 120 530
+keys BigMap\r
+keys \e
+shot shot-6-bigmap.pgm
+clickrel 20 3
+clickrel -1 0 right
+shot shot-7-bigmenu.pgm
+key Escape
+click 510 934
+click 46 934
+shot shot-8-bigeat.pgm
+keys \e
+clickobj down
+shot shot-9-bigstairs.pgm

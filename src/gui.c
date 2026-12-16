@@ -335,7 +335,7 @@ static int path_step(int ty, int tx)
 	return bd < 32767 ? best : 0;
 }
 
-static char info[GX_W / 8 + 1];
+static char info[GX_W_MAX / 8 + 1];
 static int info_cx = -1;
 
 static void travel_stop(const char *why)
@@ -707,7 +707,7 @@ void gui_overlay(void)
 {
 	const struct button *b;
 	int cx = context(), n, i, x, y, hot, r, my, mx;
-	char line[GX_W / 8 + 1];
+	char line[GX_W_MAX / 8 + 1];
 
 	if (pm.on && cx != CX_CMD)
 		pm.on = 0;
@@ -1016,6 +1016,7 @@ static int event(SDL_Event *e)
  *   click X Y [right]       a mouse click at canvas pixel X, Y
  *   move X Y      the mouse moves to X, Y
  *   shot FILE     save the canvas as a PGM picture
+ *   resize W H    the window changes size (the map view follows it)
  * At the end of the file the window "closes", which saves the game.
  */
 static FILE *script;
@@ -1128,6 +1129,9 @@ static void script_step(void)
 			}
 		} else
 			fprintf(stderr, "clickobj %s: none known\n", b);
+	} else if (n >= 3 && !strcmp(a, "resize")) {
+		gx_resize_window(atoi(b), atoi(c));
+		gx_present();
 	} else if (n >= 2 && !strcmp(a, "shot"))
 		gx_save(b);
 }

@@ -39,7 +39,8 @@ workarounds in `mkport.py`, `c900.c` and the `/dev/mem` renderer.
    new command must define both (see `struct button` and `pm_add_dir`).
 3. **The C900 look stays.** The canvas is the C900's 1024×800
    monochrome screen, pixel for pixel as `c9gfx.c` draws it, plus an
-   80-pixel toolbar strip underneath. The GUI draws in the same 1-bit
+   80-pixel toolbar strip underneath. A bigger window shows more map
+   squares in the same style; the panel and messages move with it. The GUI draws in the same 1-bit
    style (XOR highlights, framed buttons, Unifont).
 4. **Licence:** everything is GPL-3.0-or-later. Keep "Moria" and
    "Balrog" (Tolkien terms) out of any public product title; "MacMoria"
@@ -153,10 +154,15 @@ warnings.
 
 Roughly in order of value:
 
-1. **The map view is small**: 24×19 squares around the player, as on
-   the C900. You can't click a target off-screen. Options: a larger
-   window showing more squares (make `GX_MAPW`/`GX_MAPH` variables), or
-   make the `M` map page clickable as a travel target.
+1. **The map view** now grows with the window (branch
+   `larger-map-view`): `gx_mapw`/`gx_maph` replace the fixed 24×19, from
+   the C900 size up to Umoria's 66×22 panel. The scale is the largest
+   whole multiple at which the classic canvas fits, and the leftover
+   room becomes more squares (`relayout()` in `gfx_sdl.c`). A first
+   window takes as much of the desktop as fits. `MACMORIA_MAP=COLSxROWS`
+   fixes the size; `tests/resize.txt` and `tests/bigmap.txt` cover it.
+   Still to do: targets beyond Umoria's panel can't be clicked; making
+   the `M` map page clickable as a travel target would cover that.
 2. **Pick-up / walk-without-pickup.** Umoria 5.6 picks things up as you
    walk. Consider a right-click "Walk without picking up" (`-` +
    direction).
@@ -184,10 +190,12 @@ Roughly in order of value:
 - **Scripted testing:** run with `SDL_VIDEODRIVER=dummy
   MACMORIA_SCRIPT=file`. Commands are `keys`, `key NAME [shift|ctrl]`,
   `click X Y [right]`, `move X Y`, `shot FILE.pgm`, and the test helpers
-  `clickrel DX DY [right]` and `clickobj down|up|store|self`. At the end
-  of the script the window "closes", which saves. Canvas coordinates:
-  map tiles are 32 px from (0,0); toolbar buttons are 93×24 px, 11 per
-  row, starting at y=826 and y=852.
+  `clickrel DX DY [right]`, `clickobj down|up|store|self` and
+  `resize W H`. At the end of the script the window "closes", which
+  saves. Canvas coordinates: map tiles are 32 px from (0,0); toolbar
+  buttons are 93×24 px, 11 per row, starting at y=826 and y=852 with
+  the classic 24×19 map (the dummy video driver's default). With a
+  bigger map they move down by 32 px per extra row.
 - **Regenerating tiles** after editing `tiles/art/*.txt`: run
   `python3 tools/embed_tiles.py`, which rewrites `src/tiles.h` and
   `src/tiledata.c`. The same art should also go back to the C900 port.
