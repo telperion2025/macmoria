@@ -21,8 +21,11 @@ SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/reload.txt" \
   MACMORIA_HOME="$out/home" "$prog"
 test -s "$out/shot-5-reload.pgm" || { echo "FAIL: saved game did not load"; exit 1; }
 # the map view follows the window size
+ls -l "$out/home"
+rc=0
 SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/resize.txt" \
-  MACMORIA_HOME="$out/home" "$prog"
+  MACMORIA_HOME="$out/home" "$prog" 2>"$out/resize-stderr.txt" || rc=$?
+echo "resize run: exit $rc"; cat "$out/resize-stderr.txt"; ls -l "$out/home" "$out"
 size() { sed -n 2p "$1"; }
 test "$(size "$out/shot-10-classic.pgm")" = "1024 880" || { echo "FAIL: classic canvas is $(size "$out/shot-10-classic.pgm")"; exit 1; }
 test "$(size "$out/shot-11-wide.pgm")" = "1856 976" || { echo "FAIL: wide canvas is $(size "$out/shot-11-wide.pgm")"; exit 1; }
