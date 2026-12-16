@@ -28,6 +28,7 @@ prompts and save files are those of Umoria 5.6.
 | **"Which item?" prompts** | Click **Show list**, then click the item |
 | **Directions** | When the game asks for one, click a square in that direction |
 | **Toolbar** | The common commands. During a question it changes to Yes/No, More, Escape and so on. |
+| **Walk across the level** | Open the map (**Map** on the toolbar, or `M`) and click a place. The map closes and you walk there, the same way as clicking a square. A click on stairs or a shop entrance heads for it. |
 | **See more of the map** | Make the window bigger, or go full screen. The view grows a square at a time, up to the 66 × 22 squares Umoria draws, and the tiles stay crisp. At its smallest it is the C900's 24 × 19 squares. |
 | **Full screen** | F11 or Alt+Enter |
 | **Help** | F1 or `?` |

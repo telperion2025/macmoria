@@ -29,6 +29,12 @@ SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/resize.txt" \
 grep -q "cx=0 .*Town level" "$out/resize-trace.txt" ||
   { echo "FAIL: resize run: saved game did not load:"; cat "$out/resize-trace.txt"; exit 1; }
 size() { sed -n 2p "$1"; }
+# the M map: clicking the down staircase on it walks there
+SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/levelmap.txt" \
+  MACMORIA_HOME="$out/home" "$prog" 2>"$out/levelmap-trace.txt"
+grep -q "^\[walk\]" "$out/levelmap-trace.txt" ||
+  { echo "FAIL: a click on the M map did not start a walk:"; cat "$out/levelmap-trace.txt"; exit 1; }
+grep "^\[walk\]" "$out/levelmap-trace.txt"
 test "$(size "$out/shot-10-classic.pgm")" = "1024 880" || { echo "FAIL: classic canvas is $(size "$out/shot-10-classic.pgm")"; exit 1; }
 test "$(size "$out/shot-11-wide.pgm")" = "1856 976" || { echo "FAIL: wide canvas is $(size "$out/shot-11-wide.pgm")"; exit 1; }
 test "$(size "$out/shot-12-back.pgm")" = "1024 880" || { echo "FAIL: canvas did not shrink back"; exit 1; }

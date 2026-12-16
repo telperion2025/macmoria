@@ -47,6 +47,7 @@ int io_map_ox, io_map_oy;	/* screen cell at the map's top left */
 int io_pagemode;		/* a text page is shown instead of the map */
 int io_at_cmd;			/* the game is waiting for a command */
 int io_text_entry;		/* get_string() is reading a line */
+int io_mapmode;			/* screen_map() is showing the level */
 
 const char *io_row(int r)
 {
@@ -207,7 +208,8 @@ void io_repaint(void)
 	char *s;
 
 	/* messages: the message line, then the ones before it */
-	line(buf, scr[0], SCOLS, GX_MCOLS);
+	/* (the M map's top border is on row 0: not a message) */
+	line(buf, io_mapmode ? "" : scr[0], io_mapmode ? 0 : SCOLS, GX_MCOLS);
 	gx_msg(0, 0, buf);
 	k = 1;
 	for (r = 0; r < SCOLS; r++)
@@ -730,6 +732,8 @@ void screen_map()
 	map[i] = 0;
 	put_buffer(map, orow + 2, 0);
 	put_buffer("Hit any key to continue", 23, 23);
+	io_mapmode = 1;		/* gui.c: a click on the map walks there */
 	inkey();
+	io_mapmode = 0;
 	restore_screen();
 }

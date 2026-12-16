@@ -14,6 +14,7 @@
  *              (doors are opened on the way, monsters attacked when
  *              adjacent); right-click for a menu of actions; when the
  *              game asks for a direction, click the square
+ *   level map  on the M map, click a place to walk there
  *   menus      hover and click a line such as "a) a Ration of Food",
  *              or use Up/Down and Enter
  *   toolbar    buttons for the common commands, which change to
@@ -340,6 +341,11 @@ static int info_cx = -1;
 
 static void travel_stop(const char *why)
 {
+	if (getenv("MACMORIA_TRACE"))
+		fprintf(stderr, "[walk] stop at %d,%d (target %d,%d): %s\n",
+		    char_row, char_col, tr_y, tr_x, why ? why :
+		    char_row == tr_y && char_col == tr_x ? "arrived" :
+		    "interrupted (a key, a click or a prompt)");
 	tr_on = 0;
 	if (why)
 		snprintf(info, sizeof info, "%s", why);
@@ -433,6 +439,105 @@ static void map_click(int y, int x)
 	}
 	travel_start(y, x);
 	travel_next();
+}
+
+/* ---------------------------------------------------------------- */
+/* the M map of the whole level                                      */
+/*
+ * screen_map() (io_desk.c) draws the level at one third scale as a
+ * text page: a border, then one character for each 3 x 3 squares,
+ * starting at row 1, column 1. A click on a character picks a square
+ * in that block to walk to; the map closes with a key, as usual, and
+ * the walk starts when the game is back at its command prompt.
+ */
+#define MAP_RATIO 3
+
+static int pend_on, pend_y, pend_x;	/* a walk to start after the map */
+
+/* the page cell under canvas pixel px, py */
+static int lvmap_cell(int px, int py, int *r, int *c)
+{
+	if (!io_mapmode || px < GX_PG_X || py < GX_PG_Y - 2)
+		return 0;
+	*r = (py - GX_PG_Y + 2) / GX_PG_PITCH;
+	*c = (px - GX_PG_X) / 8;
+	return *r >= 1 && *r <= MAX_HEIGHT / MAP_RATIO &&
+	    *c >= 1 && *c <= MAX_WIDTH / MAP_RATIO;
+}
+
+/* the square to walk to for map cell r, c: stairs or a shop door if
+ * the block has one, else the known floor nearest its middle. Returns
+ * 1 with y, x set, or 0 (and why in *why) */
+static int lvmap_target(int r, int c, int *ty, int *tx, const char **why)
+{
+	int y0 = (r - 1) * MAP_RATIO, x0 = (c - 1) * MAP_RATIO;
+	int y, x, t, d, best = -1, bd = 1 << 30;
+
+	*why = "You don't know of a way into that part of the level.";
+	for (y = y0; y < y0 + MAP_RATIO && y < cur_height; y++)
+		for (x = x0; x < x0 + MAP_RATIO && x < cur_width; x++) {
+			if (y == char_row && x == char_col) {
+				*why = "You are here.";
+				continue;
+			}
+			if (!passable(y, x))
+				continue;
+			t = item_at(y, x);
+			if (t == TV_UP_STAIR || t == TV_DOWN_STAIR ||
+			    t == TV_STORE_DOOR)
+				d = -1;		/* what the player wants */
+			else if (avoid(y, x))
+				continue;
+			else
+				d = (y - y0 - 1) * (y - y0 - 1) +
+				    (x - x0 - 1) * (x - x0 - 1);
+			if (d < bd) {
+				bd = d;
+				best = y * MAX_WIDTH + x;
+			}
+		}
+	if (best < 0)
+		return 0;
+	*ty = best / MAX_WIDTH;
+	*tx = best % MAX_WIDTH;
+	return 1;
+}
+
+/* the info line while the mouse is over the map */
+static int lvmap_describe(char *out, int n)
+{
+	int r, c, y, x;
+	const char *why;
+	char d[GX_W_MAX / 8 + 1];
+
+	if (!lvmap_cell(mouse_x, mouse_y, &r, &c))
+		return 0;
+	if (!lvmap_target(r, c, &y, &x, &why)) {
+		snprintf(out, n, "%s", why);
+		return 1;
+	}
+	describe(y, x, d, sizeof d);
+	snprintf(out, n, "Walk to: %s", d);
+	return 1;
+}
+
+/* a click on the map: close it, and walk once it has closed */
+static int lvmap_click(int px, int py)
+{
+	int r, c, y, x;
+	const char *why;
+
+	if (!lvmap_cell(px, py, &r, &c))
+		return 0;
+	if (!lvmap_target(r, c, &y, &x, &why)) {
+		snprintf(info, sizeof info, "%s", why);
+		return -1;
+	}
+	pend_on = 1;
+	pend_y = y;
+	pend_x = x;
+	push(ESC);
+	return 1;
 }
 
 /* ---------------------------------------------------------------- */
@@ -550,7 +655,7 @@ static void find_choices(void)
 	const char *s;
 
 	nch = 0;
-	if (!io_pagemode)
+	if (!io_pagemode || io_mapmode)	/* map symbols aren't choices */
 		return;
 	for (r = 0; r < SROWS; r++) {
 		s = io_row(r);
@@ -692,6 +797,11 @@ static void hint(int cx, char *out, int n)
 	case CX_YN:	snprintf(out, n, "Answer yes or no."); break;
 	case CX_DIR:	snprintf(out, n, "Click a square, or press an arrow key, for the direction."); break;
 	case CX_PAGE:
+		if (io_mapmode) {
+			snprintf(out, n, "Click a place to walk there. "
+			    "Any key closes the map.");
+			break;
+		}
 		find_choices();
 		snprintf(out, n, nch ? "Click a choice, or press its letter. "
 		    "Arrow keys and Enter work too." :
@@ -722,6 +832,8 @@ void gui_overlay(void)
 		info_cx = -1;
 	if (info[0])
 		snprintf(line, sizeof line, "%s", info);
+	else if (cx == CX_PAGE && lvmap_describe(line, sizeof line))
+		;
 	else if (on_map(mouse_x, mouse_y, &my, &mx) && !pm.on)
 		describe(my, mx, line, sizeof line);
 	else
@@ -749,6 +861,11 @@ void gui_overlay(void)
 		gx_xor(x, y + 2, 2, GX_TILE - 4);
 		gx_xor(x + GX_TILE - 2, y + 2, 2, GX_TILE - 4);
 	}
+
+	/* the level map: the place under the mouse */
+	if (cx == CX_PAGE && lvmap_cell(mouse_x, mouse_y, &r, &i))
+		gx_xor(GX_PG_X + 8 * i - 2, GX_PG_Y + r * GX_PG_PITCH - 3,
+		    12, 22);
 
 	/* a text page: the choice under the mouse, or picked with the keys */
 	if (cx == CX_PAGE || cx == CX_OTHER) {
@@ -927,6 +1044,9 @@ static int click(SDL_MouseButtonEvent *e)
 		push(' ');
 		return 1;
 	}
+	if (cx == CX_PAGE && e->button == SDL_BUTTON_LEFT &&
+	    (r = lvmap_click(e->x, e->y)) != 0)
+		return r > 0;
 	if (cx == CX_PAGE || cx == CX_OTHER) {
 		r = choice_at(e->x, e->y);
 		if (r >= 0) {
@@ -1016,6 +1136,8 @@ static int event(SDL_Event *e)
  *   click X Y [right]       a mouse click at canvas pixel X, Y
  *   move X Y      the mouse moves to X, Y
  *   shot FILE     save the canvas as a PGM picture
+ *   clickobj down|up|store|self   click the nearest such thing, on the
+ *                 map view or, when it is shown, on the M map
  *   resize W H    the window changes size (the map view follows it)
  * At the end of the file the window "closes", which saves the game.
  */
@@ -1110,7 +1232,17 @@ static void script_step(void)
 					bd = dd; by = y; bx = x;
 				}
 			}
-		if (by >= 0) {
+		if (by >= 0 && io_mapmode) {	/* its place on the M map */
+			x = GX_PG_X + 8 * (bx / MAP_RATIO + 1) + 4;
+			y = GX_PG_Y + GX_PG_PITCH * (by / MAP_RATIO + 1) + 8;
+			snprintf(line, sizeof line, "click %d %d", x, y);
+			fprintf(stderr, "clickobj %s on the map -> %s\n", b, line);
+			mouse_x = x; mouse_y = y;
+			e.type = SDL_MOUSEBUTTONDOWN;
+			e.button.x = x; e.button.y = y;
+			e.button.button = SDL_BUTTON_LEFT;
+			event(&e);
+		} else if (by >= 0) {
 			x = (bx - panel_col_prt - io_map_ox) * GX_TILE + 16;
 			y = (by - panel_row_prt - io_map_oy) * GX_TILE + 16;
 			/* off screen: head for the edge of the view that way */
@@ -1168,6 +1300,12 @@ int gui_getkey(void)
 			return -1;
 		if ((c = pop()) >= 0)
 			return c;
+		if (pend_on && context() == CX_CMD) {	/* from the M map */
+			pend_on = 0;
+			travel_start(pend_y, pend_x);
+		}
+		if (pend_on && !io_mapmode && context() != CX_MORE)
+			pend_on = 0;	/* something else came up */
 		if (tr_on && context() == CX_CMD) {
 			while (SDL_PollEvent(&e))
 				event(&e);

@@ -162,8 +162,12 @@ Roughly in order of value:
    room becomes more squares (`relayout()` in `gfx_sdl.c`). A first
    window takes as much of the desktop as fits. `MACMORIA_MAP=COLSxROWS`
    fixes the size; `tests/resize.txt` and `tests/bigmap.txt` cover it.
-   Still to do: targets beyond Umoria's panel can't be clicked; making
-   the `M` map page clickable as a travel target would cover that.
+   Targets beyond Umoria's panel are reached through the `M` map,
+   which is now clickable: a click picks a square in that 3×3 block
+   (stairs or a shop door first, else known floor nearest the middle),
+   closes the map with Escape and starts the walk at the next command
+   prompt (`lvmap_*` and `pend_*` in `gui.c`; `io_mapmode` in
+   `io_desk.c`). `tests/levelmap.txt` covers it.
 2. **Pick-up / walk-without-pickup.** Umoria 5.6 picks things up as you
    walk. Consider a right-click "Walk without picking up" (`-` +
    direction).
