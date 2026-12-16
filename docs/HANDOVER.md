@@ -124,21 +124,30 @@ All are portability or safety fixes. None touches game logic.
   Save+Quit, closing the window (saves), and reloading the save.
 - `tests/smoke.sh` passes.
 
-**Built but not yet run:**
+**Checked on all three platforms by CI** (GitHub Actions run
+`49800791919`, commit `91e88c6`, all green):
 
-- **Windows:** cross-compiled with MinGW-w64 (a static `.exe` that
-  needs only system DLLs). Wine in the build container was broken, so it
-  hasn't been run. The CI job runs the smoke test on `windows-latest`
-  under MSYS2.
-- **macOS:** not built yet. The CI job builds a universal `.app`
-  (arm64 + x86_64) and runs the smoke test. The app is ad-hoc signed
-  only, so Gatekeeper will warn on first launch until it is signed and
-  notarised with a Developer ID.
+- **Linux** (ubuntu-latest), **macOS** (macos-latest, universal
+  arm64 + x86_64 `.app`) and **Windows** (windows-latest, MSYS2
+  MinGW-w64, static `.exe`) each build with bundled SDL2 and pass
+  `tests/smoke.sh`: a character is created by mouse, moved by keys and
+  clicks, menus are used, the window closes and the game saves, and the
+  save loads on restart.
+- The CI also keeps packaged builds (`MacMoria-linux`, `MacMoria-macos`,
+  `MacMoria-windows`) and the test screenshots as run artifacts.
+- No human has played the macOS or Windows builds yet: the checks so
+  far are headless. The macOS app is ad-hoc signed only, so Gatekeeper
+  will warn on first launch until it is signed and notarised with a
+  Developer ID.
 
-**First thing to do in the new project:** check the GitHub Actions run
-for this commit. If the macOS or Windows jobs fail, that is where the
-remaining portability work is. On macOS the likely spots are
-`signals.c` and the BSD branches of `config.h`.
+**First thing to do in the new project:** play the CI builds on a real
+Mac and a Windows PC, especially window scaling on high-DPI displays,
+full screen (F11), and keyboard layouts.
+
+Two CI lessons: `.gitignore` entries must be anchored (`/win/`, not
+`win*/`, which once hid `src/win32/`); and Apple's clang makes some
+K&R patterns hard errors, which `CMakeLists.txt` turns back into
+warnings.
 
 ## Known limitations and ideas for next steps
 
