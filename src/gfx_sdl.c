@@ -110,24 +110,24 @@ static void relayout(void)
 int gx_open(void)
 {
 	SDL_DisplayMode dm;
-	int scale = 1, mw = GX_MAPW_MIN, mh = GX_MAPH_MIN;
+	int scale = 1, mw = GX_MAPW_MIN, mh = GX_MAPH_MIN, ew, eh;
 	const char *e = getenv("MACMORIA_MAP");
 
 	SDL_SetMainReady();
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0)
 		return -1;
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
-	if (e != NULL && sscanf(e, "%dx%d", &mw, &mh) == 2) {
+	if (e != NULL && sscanf(e, "%dx%d", &ew, &eh) == 2) {
 		fixed_map = 1;
-		mw = clamp(mw, GX_MAPW_MIN, GX_MAPW_MAX);
-		mh = clamp(mh, GX_MAPH_MIN, GX_MAPH_MAX);
+		mw = ew;
+		mh = eh;
 	} else if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
 		/* as big a window as the desktop has room for */
 		scale = fit_scale(dm.w - 64, dm.h - 96);
 		map_for((dm.w - 64) / scale, (dm.h - 96) / scale, &mw, &mh);
 	}
-	gx_mapw = mw;
-	gx_maph = mh;
+	gx_mapw = mw = clamp(mw, GX_MAPW_MIN, GX_MAPW_MAX);
+	gx_maph = mh = clamp(mh, GX_MAPH_MIN, GX_MAPH_MAX);
 	win = SDL_CreateWindow("MacMoria", SDL_WINDOWPOS_CENTERED,
 	    SDL_WINDOWPOS_CENTERED, GX_W * scale, GX_H * scale,
 	    SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -140,8 +140,13 @@ int gx_open(void)
 		return -1;
 	SDL_RenderSetIntegerScale(ren, SDL_TRUE);
 	SDL_SetWindowMinimumSize(win, GX_CLASSIC_W / 2, GX_CLASSIC_H / 2);
-	if (set_map(mw, mh) < 0)
-		return -1;
+	if (set_map(mw, mh) < 0) {
+		/* no texture that big (an old GPU): the C900 size, fixed */
+		fixed_map = 1;
+		if (set_map(GX_MAPW_MIN, GX_MAPH_MIN) < 0)
+			return -1;
+		SDL_SetWindowSize(win, GX_W * scale, GX_H * scale);
+	}
 	SDL_StartTextInput();
 	gx_clrpanel();
 	gx_clrmsg();
