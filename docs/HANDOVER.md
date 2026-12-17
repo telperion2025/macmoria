@@ -196,9 +196,8 @@ Roughly in order of value:
 5. **Distribution:** Developer ID signing and notarisation on macOS; an
    AppImage on Linux; a Windows installer or zip with an icon (there's
    no `.rc`/`.icns` yet).
-6. **Moving to Umoria 5.7.x** (the C++ rewrite, with bug fixes) would
-    mean porting `io_desk.c` to its renamed I/O functions. Worth doing
-    eventually, but not urgent.
+6. **Staying on Umoria 5.6** (decided 17 December 2026): no move to
+   the 5.7.x C++ rewrite.
 
 ## Working notes
 
