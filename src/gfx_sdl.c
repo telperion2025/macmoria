@@ -15,6 +15,11 @@
  * is the C900 screen, pixel for pixel.
  * MACMORIA_MAP=COLSxROWS fixes the map size instead (used by the tests).
  *
+ * Zooming out (gx_zoom, Ctrl/Cmd and minus) uses a smaller whole scale
+ * than that, so a high-DPI screen can show the whole 66 x 22 panel with
+ * smaller tiles. A window smaller than the classic canvas is scaled
+ * down smoothly, since dropping rows of pixels garbles the text.
+ *
  * Copyright (C) 2026; GPL-3.0-or-later, like the Umoria sources.
  */
 #include <stdio.h>
@@ -36,6 +41,7 @@ int gx_mapw = GX_MAPW_MIN, gx_maph = GX_MAPH_MIN;
 static unsigned char fb[GX_H_MAX][GX_W_MAX];	/* 0 or 1; GX_W x GX_H used */
 static Uint32 rgba[GX_H_MAX * GX_W_MAX];
 static int fixed_map;		/* MACMORIA_MAP set: don't follow the window */
+static int zoom_out;		/* scale steps below the largest that fits */
 
 static unsigned char mapt[GX_MAPH_MAX][GX_MAPW_MAX];
 static char ptext[GX_PROWS][GX_PCOLS];
@@ -95,7 +101,9 @@ static void relayout(void)
 
 	if (fixed_map || SDL_GetRendererOutputSize(ren, &ow, &oh) != 0)
 		return;
-	s = fit_scale(ow, oh);
+	s = fit_scale(ow, oh) - zoom_out;
+	if (s < 1)
+		s = 1;
 	map_for(ow / s, oh / s, &mw, &mh);
 	if (mw == gx_mapw && mh == gx_maph)
 		return;
@@ -111,20 +119,25 @@ int gx_open(void)
 {
 	SDL_DisplayMode dm;
 	int scale = 1, mw = GX_MAPW_MIN, mh = GX_MAPH_MIN, ew, eh;
+	int room_w = 1 << 15, room_h = 1 << 15;	/* the desktop, less margins */
 	const char *e = getenv("MACMORIA_MAP");
 
 	SDL_SetMainReady();
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0)
 		return -1;
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+	if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
+		room_w = dm.w - 64;
+		room_h = dm.h - 96;
+	}
 	if (e != NULL && sscanf(e, "%dx%d", &ew, &eh) == 2) {
 		fixed_map = 1;
 		mw = ew;
 		mh = eh;
-	} else if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
+	} else if (room_w < (1 << 15)) {
 		/* as big a window as the desktop has room for */
-		scale = fit_scale(dm.w - 64, dm.h - 96);
-		map_for((dm.w - 64) / scale, (dm.h - 96) / scale, &mw, &mh);
+		scale = fit_scale(room_w, room_h);
+		map_for(room_w / scale, room_h / scale, &mw, &mh);
 	}
 	gx_mapw = mw = clamp(mw, GX_MAPW_MIN, GX_MAPW_MAX);
 	gx_maph = mh = clamp(mh, GX_MAPH_MIN, GX_MAPH_MAX);
@@ -139,7 +152,10 @@ int gx_open(void)
 	if (ren == NULL)
 		return -1;
 	SDL_RenderSetIntegerScale(ren, SDL_TRUE);
-	SDL_SetWindowMinimumSize(win, GX_CLASSIC_W / 2, GX_CLASSIC_H / 2);
+	/* no smaller than the C900 screen, where the desktop has room */
+	SDL_SetWindowMinimumSize(win,
+	    GX_CLASSIC_W <= room_w ? GX_CLASSIC_W : GX_CLASSIC_W / 2,
+	    GX_CLASSIC_H <= room_h ? GX_CLASSIC_H : GX_CLASSIC_H / 2);
 	if (set_map(mw, mh) < 0) {
 		/* no texture that big (an old GPU): the C900 size, fixed */
 		fixed_map = 1;
@@ -160,6 +176,21 @@ void gx_close(void)
 	if (win) SDL_DestroyWindow(win);
 	tex = NULL; ren = NULL; win = NULL;
 	SDL_Quit();
+}
+
+void gx_zoom(int d)
+{
+	int ow, oh, s;
+
+	if (ren == NULL || SDL_GetRendererOutputSize(ren, &ow, &oh) != 0)
+		return;
+	s = fit_scale(ow, oh);
+	zoom_out = d == 0 ? 0 : zoom_out - d;
+	if (zoom_out > s - 1)
+		zoom_out = s - 1;
+	if (zoom_out < 0)
+		zoom_out = 0;
+	gx_present();
 }
 
 void gx_toggle_fullscreen(void)
@@ -343,10 +374,15 @@ void gx_present(void)
 	relayout();
 	if (tex == NULL)
 		return;
-	/* whole multiples when the window is big enough, else fit it */
-	if (SDL_GetRendererOutputSize(ren, &ow, &oh) == 0)
-		SDL_RenderSetIntegerScale(ren,
-		    (ow >= GX_W && oh >= GX_H) ? SDL_TRUE : SDL_FALSE);
+	/* whole multiples when the window is big enough, else fit it,
+	 * smoothly: nearest-neighbour shrinking drops rows of the font */
+	if (SDL_GetRendererOutputSize(ren, &ow, &oh) == 0) {
+		int fits = ow >= GX_W && oh >= GX_H;
+
+		SDL_RenderSetIntegerScale(ren, fits ? SDL_TRUE : SDL_FALSE);
+		SDL_SetTextureScaleMode(tex,
+		    fits ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+	}
 	c900();
 	gui_overlay();
 	for (j = 0; j < GX_H; j++)
