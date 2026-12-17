@@ -25,7 +25,7 @@ keys \e
 # Rest... on the toolbar opens a menu: rest 10 turns
 click 135 864
 shot shot-17-restmenu.pgm
-menu 2
+menu 1
 # the wheel scrolls the message rows back, a key returns
 wheel 3
 shot shot-18-wheel.pgm

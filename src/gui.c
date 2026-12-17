@@ -694,8 +694,7 @@ static void rest_menu(int x, int y)
 	int i, w = 0;
 
 	memset(&pm, 0, sizeof pm);
-	pm_add("Until healed", "R*\r");
-	pm_add("As needed", "R&\r");
+	pm_add("Until healed", "R*\r");	/* 5.6 has no '&' (as needed) */
 	pm_add("10 turns", "R10\r");
 	pm_add("50 turns", "R50\r");
 	pm_add("100 turns", "R100\r");
@@ -1260,7 +1259,8 @@ static int event(SDL_Event *e)
 		gx_present();
 		return 0;
 	case SDL_MOUSEWHEEL:
-		scroll_messages(e->wheel.y);
+		if (e->wheel.y != 0)	/* not sideways or tiny trackpad moves */
+			scroll_messages(e->wheel.y);
 		return 0;
 	case SDL_MOUSEBUTTONDOWN:
 		scroll_messages(0);

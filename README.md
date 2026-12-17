@@ -24,7 +24,7 @@ prompts and save files are those of Umoria 5.6.
 | **Stairs** | Click the stairs you're standing on |
 | **Actions on a square** | Right-click it: open, close, bash, disarm, tunnel, look, search, rest and so on |
 | **Leave items where they lie** | Right-click the square: **Step here, leave the item**, or **Walk here, pick nothing up** |
-| **Rest** | **Rest...** on the toolbar: until healed, as needed, or a number of turns |
+| **Rest** | **Rest...** on the toolbar: until healed, or a number of turns |
 | **Older messages** | Scroll the mouse wheel over the window |
 | **Describe a square** | Hover over it. The description appears above the toolbar. |
 | **Menus and lists** | Click a choice such as `a) Human`, `b) a Ration of Food`, a shop's `p) Purchase` or `ESC) Exit`, or the character sheet's `<f>ile`. Or pick it with the arrow keys and press Enter. |

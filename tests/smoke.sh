@@ -48,7 +48,7 @@ test "$(size "$out/shot-9-bigstairs.pgm")" = "2368 976" || { echo "FAIL: big can
 mkdir -p "$out/feat"
 SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/features.txt" \
   MACMORIA_HOME="$out/feat" "$prog" -n 2>"$out/features-trace.txt"
-for want in "menu 1: (Step here, leave the item|Walk here, pick nothing up)" "menu 2: 10 turns" \
+for want in "menu 1: (Step here, leave the item|Walk here, pick nothing up)" "menu 1: 10 turns" \
     "cx=5 .*File name"; do
   grep -Eq "$want" "$out/features-trace.txt" ||
     { echo "FAIL: features: no \"$want\":"; cat "$out/features-trace.txt"; exit 1; }

@@ -176,8 +176,8 @@ Roughly in order of value:
    - *Mouse wheel:* scrolls the message rows back through Umoria's 22
      saved messages (`io_msg_back`, display only); a key or click
      returns.
-   - *Rest:* the toolbar's **Rest...** opens a menu: until healed, as
-     needed, 10, 50, 100 or 500 turns (`rest_menu()`).
+   - *Rest:* the toolbar's **Rest...** opens a menu: until healed, or
+     10, 50, 100 or 500 turns (5.6 has no "as needed") (`rest_menu()`).
    - *Spells and prayers:* checked with a Mage (learn with G, cast by
      Show list, book, Show list, spell, then a click for the direction)
      and a Priest. All of it works by mouse; `tests/spells.txt` covers
