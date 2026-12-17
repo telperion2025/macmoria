@@ -178,27 +178,36 @@ Roughly in order of value:
    closes the map with Escape and starts the walk at the next command
    prompt (`lvmap_*` and `pend_*` in `gui.c`; `io_mapmode` in
    `io_desk.c`). `tests/levelmap.txt` covers it.
-2. **Pick-up / walk-without-pickup.** Umoria 5.6 picks things up as you
-   walk. Consider a right-click "Walk without picking up" (`-` +
-   direction).
-3. **Mouse wheel** to scroll message history (Umoria keeps 22 messages;
-   `^P` shows them).
-4. **Rest prompt:** the toolbar's Rest sends `R*` ("until healed").
-   A small chooser for a number of turns would help.
-5. **Spell and prayer lists** work through Show list. Check them with a
-   Mage or Priest; only a Warrior was tested.
-6. **Shops:** buying and selling work by keyboard and by clicking item
-   letters. The shop command line (`p/s/…`) isn't clickable yet.
-7. **Character sheet** prompts use `<f>ile` / `<c>hange`, a pattern
-   `find_choices()` doesn't detect.
-8. **Visuals** (deliberately deferred): colour, a phosphor tint option,
+2. **Done (branch `gui-backlog`):**
+   - *Leaving items where they lie:* the right-click menu has "Step
+     here, leave the item" next to an item, and "Walk here, pick nothing
+     up" further away. Both send `-` and a direction, which works in both
+     key sets (gold is still picked up; that's Umoria).
+   - *Mouse wheel:* scrolls the message rows back through Umoria's 22
+     saved messages (`io_msg_back`, display only); a key or click
+     returns.
+   - *Rest:* the toolbar's **Rest...** opens a menu: until healed, or
+     10, 50, 100 or 500 turns (5.6 has no "as needed") (`rest_menu()`).
+   - *Spells and prayers:* checked with a Mage (learn with G, cast by
+     Show list, book, Show list, spell, then a click for the direction)
+     and a Priest. All of it works by mouse; `tests/spells.txt` covers
+     the Mage.
+   - *Shops and the character sheet:* `find_choices()` now also finds
+     `ESC)`, `^R)`, `i/e/t/w/x)` (each letter on its own) and `<f>ile`,
+     so the shop's command lines and the sheet's prompts are clickable.
+   `tests/features.txt` covers leaving an item, the Rest menu, the wheel
+   and the character sheet.
+3. **Still to check by a person:** play the CI builds on a real Mac and
+   a Windows PC (high-DPI scaling, F11, keyboard layouts), and a
+   shop visit by mouse (checked by hand in a headless run, not in CI,
+   because the walk to a shop can be stopped by townspeople).
+4. **Visuals** (deliberately deferred): colour, a phosphor tint option,
    a larger tile scale. `gfx_sdl.c` already has `INK`/`PAPER` constants.
-9. **Distribution:** Developer ID signing and notarisation on macOS; an
+5. **Distribution:** Developer ID signing and notarisation on macOS; an
    AppImage on Linux; a Windows installer or zip with an icon (there's
    no `.rc`/`.icns` yet).
-10. **Moving to Umoria 5.7.x** (the C++ rewrite, with bug fixes) would
-    mean porting `io_desk.c` to its renamed I/O functions. Worth doing
-    eventually, but not urgent.
+6. **Staying on Umoria 5.6** (decided 17 December 2026): no move to
+   the 5.7.x C++ rewrite.
 
 ## Working notes
 
@@ -208,7 +217,8 @@ Roughly in order of value:
   to check that a saved game really loads (a screenshot alone didn't
   show that the Windows load was failing). Commands are `keys`, `key NAME [shift|ctrl]`,
   `click X Y [right]`, `move X Y`, `shot FILE.pgm`, and the test helpers
-  `clickrel DX DY [right]`, `clickobj down|up|store|self` and
+  `clickrel DX DY [right]`, `clickobj down|up|store|self|item
+  [right]`, `menu N` (a line of the open pop-up menu), `wheel N` and
   `resize W H`. At the end of the script the window "closes", which
   saves. Canvas coordinates: map tiles are 32 px from (0,0); toolbar
   buttons are 93×24 px, 11 per row, starting at y=826 and y=852 with

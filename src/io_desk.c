@@ -48,6 +48,7 @@ int io_pagemode;		/* a text page is shown instead of the map */
 int io_at_cmd;			/* the game is waiting for a command */
 int io_text_entry;		/* get_string() is reading a line */
 int io_mapmode;			/* screen_map() is showing the level */
+int io_msg_back;		/* the message rows scrolled back this far */
 
 const char *io_row(int r)
 {
@@ -218,7 +219,7 @@ void io_repaint(void)
 	if (r == SCOLS)
 		k = 0;
 	for (r = 1; r < GX_MROWS; r++, k++) {
-		n = last_msg - k;
+		n = last_msg - k - io_msg_back;
 		while (n < 0)
 			n += MAX_SAVE_MSG;
 		line(buf, old_msg[n], (int)strlen(old_msg[n]), GX_MCOLS);

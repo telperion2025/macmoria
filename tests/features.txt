@@ -1,0 +1,39 @@
+# GUI features (run from smoke.sh with a new character, MACMORIA_TRACE):
+# leave an item where it lies, the Rest menu, the mouse wheel, and a
+# <f>ile choice on the character sheet.
+keys \r
+click 100 530
+keys m
+key Escape
+click 120 530
+keys Feat\r
+keys \e
+# drop the rations, step off, and go back without picking them up
+# ("Step here, leave the item" next to them, else "Walk here, pick
+# nothing up")
+keys d
+keys a
+keys y
+key Right
+key Down
+clickobj item right
+shot shot-15-leaveitem.pgm
+menu 1
+keys i
+shot shot-16-stillthere.pgm
+keys \e
+# Rest... on the toolbar opens a menu: rest 10 turns
+click 135 864
+shot shot-17-restmenu.pgm
+menu 1
+# the wheel scrolls the message rows back, a key returns
+wheel 3
+shot shot-18-wheel.pgm
+key Escape
+# the character sheet: click <f>ile, which asks for a file name
+keys C
+move 100 529
+click 100 529
+shot shot-19-charfile.pgm
+keys \e
+keys \e

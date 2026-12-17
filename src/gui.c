@@ -17,6 +17,7 @@
  *              adjacent); right-click for a menu of actions; when the
  *              game asks for a direction, click the square
  *   level map  on the M map, click a place to walk there
+ *   messages   the mouse wheel scrolls back through older messages
  *   menus      hover and click a line such as "a) a Ration of Food",
  *              or use Up/Down and Enter
  *   toolbar    buttons for the common commands, which change to
@@ -204,6 +205,13 @@ static int item_at(int y, int x)
 	return (t != 0 && known(y, x)) ? t_list[t].tval : 0;
 }
 
+/* an item that walking onto picks up (Umoria 5.6 picks up as you
+ * walk; '-' and a direction doesn't, except gold) */
+static int pickable(int t)
+{
+	return t >= TV_MISC && t <= TV_MAX_OBJECT;
+}
+
 static int monster_at(int y, int x)
 {
 	int m = cave[y][x].cptr;
@@ -270,6 +278,7 @@ static void describe(int y, int x, char *out, int n)
 static int tr_on, tr_y, tr_x;		/* the target */
 static int tr_py, tr_px, tr_moved;	/* where the last step started */
 static int tr_mons, tr_msg;		/* monsters seen, messages so far */
+static int tr_nopick;			/* step with '-': leave items lie */
 static char tr_msgtext[VTYPESIZ];
 static short dist[MAX_HEIGHT][MAX_WIDTH];
 
@@ -358,6 +367,7 @@ static void travel_start(int y, int x)
 	tr_on = 1;
 	tr_y = y; tr_x = x;
 	tr_py = -1; tr_px = -1; tr_moved = 0;
+	tr_nopick = 0;
 	tr_mons = visible_monsters();
 	tr_msg = last_msg;
 	snprintf(tr_msgtext, sizeof tr_msgtext, "%s", old_msg[last_msg]);
@@ -405,7 +415,11 @@ static void travel_next(void)
 		push_dircmd('o', 'o', d);
 	} else {
 		tr_moved = 1;
-		push_move(d);
+		if (tr_nopick) {	/* '-' and a direction, in both key sets */
+			push('-');
+			push('0' + d);
+		} else
+			push_move(d);
 	}
 	SDL_Delay(35);
 }
@@ -585,7 +599,7 @@ static int lvmap_click(int px, int py)
 static int pm_target_y, pm_target_x;
 static struct {
 	int on, x, y, w, n, hot;
-	char label[PM_MAX][24];
+	char label[PM_MAX][32];
 	char keys[PM_MAX][8];
 } pm;
 
@@ -629,6 +643,10 @@ static void pm_open(int px, int py, int y, int x)
 		d = dir_of(dy, dx);
 		k[0] = move_key(d); k[1] = 0;
 		pm_add(monster_at(y, x) ? "Attack" : "Step here", k);
+		if (!monster_at(y, x) && pickable(t)) {
+			k[0] = '-'; k[1] = '0' + d; k[2] = 0;
+			pm_add("Step here, leave the item", k);
+		}
 		if (t == TV_CLOSED_DOOR) {
 			pm_add_dir("Open", 'o', 'o', d);
 			pm_add_dir("Jam with a spike", 'j', 'S', d);
@@ -648,6 +666,7 @@ static void pm_open(int px, int py, int y, int x)
 		pm_add_dir("Look this way", 'l', 'x', d);
 	} else {
 		pm_add("Walk here", "");
+		pm_add("Walk here, pick nothing up", "\002");
 		d = dir_of(dy, dx);
 		pm_add_dir("Look this way", 'l', 'x', d);
 		pm_add_dir("Run this way", '.', '.', d);
@@ -671,6 +690,27 @@ static void pm_open(int px, int py, int y, int x)
 	pm_target_y = y; pm_target_x = x;
 }
 
+/* the toolbar's Rest: how long, as a menu above the button at x, y */
+static void rest_menu(int x, int y)
+{
+	int i, w = 0;
+
+	memset(&pm, 0, sizeof pm);
+	pm_add("Until healed", "R*\r");	/* 5.6 has no '&' (as needed) */
+	pm_add("10 turns", "R10\r");
+	pm_add("50 turns", "R50\r");
+	pm_add("100 turns", "R100\r");
+	pm_add("500 turns", "R500\r");
+	for (i = 0; i < pm.n; i++)
+		if ((int)strlen(pm.label[i]) > w)
+			w = strlen(pm.label[i]);
+	pm.w = 8 * w + 16;
+	pm.x = x;
+	pm.y = y - (20 * pm.n + 4) - 2;
+	pm.hot = -1;
+	pm.on = 1;
+}
+
 static int pm_item(int px, int py)
 {
 	if (px < pm.x || px >= pm.x + pm.w || py < pm.y + 2)
@@ -687,9 +727,34 @@ struct choice { int r, c0, c1, letter; };
 static struct choice ch[80];
 static int nch;
 
+/* does a choice end at s[i] (a ')' or '>'): followed by a space, the
+ * end of the line, or for "<f>ile" the rest of a word */
+static int choice_end(const char *s, int i)
+{
+	return i + 1 >= SCOLS || s[i + 1] == ' ' ||
+	    (s[i] == '>' && isalpha((unsigned char)s[i + 1]));
+}
+
+static void add_choice(int r, int c0, int letter)
+{
+	if (nch < (int)(sizeof ch / sizeof ch[0])) {
+		ch[nch].r = r;
+		ch[nch].c0 = c0;
+		ch[nch].letter = letter;
+		nch++;
+	}
+}
+
+/*
+ * The choices on a text page, as Umoria writes them:
+ *   a) Human            one letter and ')' between spaces
+ *   i/e/t/w/x) Lists    several letters for one line (the shops)
+ *   ESC) Exit           Escape; ^R) a control key
+ *   <f>ile              a letter in angle brackets (the character sheet)
+ */
 static void find_choices(void)
 {
-	int r, i, k, n;
+	int r, i, j, k, n;
 	const char *s;
 
 	nch = 0;
@@ -698,20 +763,42 @@ static void find_choices(void)
 	for (r = 0; r < SROWS; r++) {
 		s = io_row(r);
 		n = nch;
-		for (i = 0; i < SCOLS - 1; i++)
-			if (islower((unsigned char)s[i]) && s[i + 1] == ')' &&
-			    (i == 0 || s[i - 1] == ' ') &&
-			    (i + 2 >= SCOLS || s[i + 2] == ' ') &&
-			    nch < (int)(sizeof ch / sizeof ch[0])) {
-				ch[nch].r = r;
-				ch[nch].c0 = i;
-				ch[nch].letter = s[i];
-				nch++;
+		for (i = 0; i < SCOLS - 1; i++) {
+			if (i > 0 && s[i - 1] != ' ')
+				continue;
+			if (!strncmp(s + i, "ESC)", 4) && choice_end(s, i + 3)) {
+				add_choice(r, i, ESC);
+				i += 3;
+			} else if (s[i] == '^' && i + 2 < SCOLS &&
+			    isupper((unsigned char)s[i + 1]) && s[i + 2] == ')' &&
+			    choice_end(s, i + 2)) {
+				add_choice(r, i, s[i + 1] & 0x1F);
+				i += 2;
+			} else if (s[i] == '<' && i + 2 < SCOLS &&
+			    islower((unsigned char)s[i + 1]) && s[i + 2] == '>' &&
+			    choice_end(s, i + 2)) {
+				add_choice(r, i, s[i + 1]);
+				i += 2;
+			} else if (islower((unsigned char)s[i])) {
+				/* a, or a/b/c, then ')' */
+				for (j = i; j + 1 < SCOLS &&
+				    islower((unsigned char)s[j]) &&
+				    s[j + 1] == '/'; j += 2)
+					;
+				if (j + 1 >= SCOLS || !islower((unsigned char)s[j]) ||
+				    s[j + 1] != ')' || !choice_end(s, j + 1))
+					continue;
+				for (k = i; k <= j; k += 2)
+					add_choice(r, k, s[k]);
+				i = j + 1;
 			}
+		}
 		for (k = n; k < nch; k++) {	/* each runs to the next one */
 			int e = (k + 1 < nch) ? ch[k + 1].c0 : SCOLS;
-			while (e > ch[k].c0 && s[e - 1] == ' ')
+			while (e > ch[k].c0 && (s[e - 1] == ' ' || s[e - 1] == '/'))
 				e--;
+			if (e <= ch[k].c0)
+				e = ch[k].c0 + 1;
 			ch[k].c1 = e;
 		}
 	}
@@ -768,7 +855,7 @@ static const struct button cmd_buttons[] = {
 	{ "Quaff", "q", "q" },		{ "Read", "r", "r" },
 	{ "Cast", "m", "m" },		{ "Pray", "p", "p" },
 	{ "Fire/Throw", "f", "t" },
-	{ "Search", "s", "s" },		{ "Rest", "R*\r", "R*\r" },
+	{ "Search", "s", "s" },		{ "Rest...", "\001", "\001" },
 	{ "Up <", "<", "<" },		{ "Down >", ">", ">" },
 	{ "Map", "M", "M" },		{ "Locate", "L", "W" },
 	{ "Character", "C", "C" },	{ "Messages", "\020", "\020" },
@@ -870,6 +957,9 @@ void gui_overlay(void)
 		info_cx = -1;
 	if (info[0])
 		snprintf(line, sizeof line, "%s", info);
+	else if (io_msg_back > 0)
+		snprintf(line, sizeof line, "Showing older messages (%d back). "
+		    "Scroll down, or press a key, to return.", io_msg_back);
 	else if (cx == CX_PAGE && lvmap_describe(line, sizeof line))
 		;
 	else if (on_map(mouse_x, mouse_y, &my, &mx) && !pm.on)
@@ -1078,8 +1168,9 @@ static int click(SDL_MouseButtonEvent *e)
 		pm.on = 0;
 		if (i < 0 || e->button != SDL_BUTTON_LEFT)
 			return 0;
-		if (pm.keys[i][0] == 0) {	/* walk here */
+		if (pm.keys[i][0] == 0 || pm.keys[i][0] == 2) {	/* walk */
 			travel_start(pm_target_y, pm_target_x);
+			tr_nopick = pm.keys[i][0] == 2;
 			travel_next();
 		} else
 			pushs(pm.keys[i]);
@@ -1087,6 +1178,11 @@ static int click(SDL_MouseButtonEvent *e)
 	}
 	b = buttons(cx, &n);
 	if ((i = button_at(e->x, e->y, n)) >= 0) {
+		if (e->button == SDL_BUTTON_LEFT && b[i].orig[0] == 1) {
+			rest_menu(2 + (i % BTN_PER_ROW) * BTN_W,
+			    BTN_Y + (i / BTN_PER_ROW) * (BTN_H + 2));
+			return 0;
+		}
 		if (e->button == SDL_BUTTON_LEFT) {
 			pushs(rogue_like_commands ? b[i].rogue : b[i].orig);
 			return 1;
@@ -1144,6 +1240,23 @@ static int click(SDL_MouseButtonEvent *e)
 
 static int n_click;
 
+/* the mouse wheel: up shows older messages under the message line,
+ * down comes back; 0 (a key or click) returns to the newest */
+static void scroll_messages(int dy)
+{
+	int b = dy ? io_msg_back + dy : 0;
+
+	if (b < 0)
+		b = 0;
+	if (b > IO_MSG_BACK_MAX)
+		b = IO_MSG_BACK_MAX;
+	if (b == io_msg_back)
+		return;
+	io_msg_back = b;
+	io_repaint();
+	gx_present();
+}
+
 /* handle one event; returns 1 if the player gave the game input */
 static int event(SDL_Event *e)
 {
@@ -1152,6 +1265,7 @@ static int event(SDL_Event *e)
 		quitting = 1;
 		return 1;
 	case SDL_KEYDOWN:
+		scroll_messages(0);
 		if (tr_on)
 			travel_stop(NULL);
 		return key(&e->key);
@@ -1165,7 +1279,12 @@ static int event(SDL_Event *e)
 			info[0] = 0;
 		gx_present();
 		return 0;
+	case SDL_MOUSEWHEEL:
+		if (e->wheel.y != 0)	/* not sideways or tiny trackpad moves */
+			scroll_messages(e->wheel.y);
+		return 0;
 	case SDL_MOUSEBUTTONDOWN:
+		scroll_messages(0);
 		if (tr_on) {
 			travel_stop(NULL);
 			if (context() != CX_CMD)
@@ -1193,9 +1312,12 @@ static int event(SDL_Event *e)
  *   click X Y [right]       a mouse click at canvas pixel X, Y
  *   move X Y      the mouse moves to X, Y
  *   shot FILE     save the canvas as a PGM picture
- *   clickobj down|up|store|self   click the nearest such thing, on the
- *                 map view or, when it is shown, on the M map
+ *   clickobj down|up|store|self|item [right]   click the nearest such
+ *                 thing (item: one lying on the floor) on the map view
+ *                 or, when it is shown, on the M map
  *   resize W H    the window changes size (the map view follows it)
+ *   wheel N       the mouse wheel turns N notches (up is positive)
+ *   menu N        click line N (from 0) of the open pop-up menu
  * At the end of the file the window "closes", which saves the game.
  */
 static FILE *script;
@@ -1279,13 +1401,15 @@ static void script_step(void)
 		 * store entrance, wherever it is on screen */
 		int y, x, want, by = -1, bx = -1, bd = 1 << 30;
 		want = !strcmp(b, "self") ? -1 : !strcmp(b, "down") ? TV_DOWN_STAIR :
-		    !strcmp(b, "up") ? TV_UP_STAIR : TV_STORE_DOOR;
+		    !strcmp(b, "up") ? TV_UP_STAIR : !strcmp(b, "item") ? -2 :
+		    TV_STORE_DOOR;
 		for (y = 0; y < cur_height; y++)
 			for (x = 0; x < cur_width; x++) {
 				int dd = (y - char_row) * (y - char_row) +
 				    (x - char_col) * (x - char_col);
-				if (((want < 0 && dd == 0) || (want > 0 &&
-				    item_at(y, x) == want)) && dd < bd) {
+				if (((want == -1 && dd == 0) || (want > 0 &&
+				    item_at(y, x) == want) || (want == -2 && dd > 0 &&
+				    pickable(item_at(y, x)))) && dd < bd) {
 					bd = dd; by = y; bx = x;
 				}
 			}
@@ -1313,11 +1437,27 @@ static void script_step(void)
 				mouse_x = x; mouse_y = y;
 				e.type = SDL_MOUSEBUTTONDOWN;
 				e.button.x = x; e.button.y = y;
-				e.button.button = SDL_BUTTON_LEFT;
+				e.button.button = !strcmp(c, "right") ?
+				    SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
 				event(&e);
 			}
 		} else
 			fprintf(stderr, "clickobj %s: none known\n", b);
+	} else if (n >= 2 && !strcmp(a, "menu")) {
+		if (!pm.on || atoi(b) >= pm.n) {
+			fprintf(stderr, "menu %s: no such line\n", b);
+			return;
+		}
+		e.type = SDL_MOUSEBUTTONDOWN;
+		e.button.x = mouse_x = pm.x + 8;
+		e.button.y = mouse_y = pm.y + 4 + 20 * atoi(b) + 8;
+		e.button.button = SDL_BUTTON_LEFT;
+		fprintf(stderr, "menu %s: %s\n", b, pm.label[atoi(b)]);
+		event(&e);
+	} else if (n >= 2 && !strcmp(a, "wheel")) {
+		e.type = SDL_MOUSEWHEEL;
+		e.wheel.y = atoi(b);
+		event(&e);
 	} else if (n >= 3 && !strcmp(a, "resize")) {
 		gx_resize_window(atoi(b), atoi(c));
 		gx_present();

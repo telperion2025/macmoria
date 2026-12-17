@@ -47,4 +47,23 @@ SDL_VIDEODRIVER=dummy MACMORIA_MAP=66x22 MACMORIA_SCRIPT="$here/bigmap.txt" \
   MACMORIA_HOME="$out/big" "$prog" -n
 test -s "$out/big/moria-save" || { echo "FAIL: big map: no save file"; exit 1; }
 test "$(size "$out/shot-9-bigstairs.pgm")" = "2368 976" || { echo "FAIL: big canvas is $(size "$out/shot-9-bigstairs.pgm")"; exit 1; }
+# leaving an item, the Rest menu, the wheel, the character sheet
+mkdir -p "$out/feat"
+SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/features.txt" \
+  MACMORIA_HOME="$out/feat" "$prog" -n 2>"$out/features-trace.txt"
+for want in "menu 1: (Step here, leave the item|Walk here, pick nothing up)" "menu 1: 10 turns" \
+    "cx=5 .*File name"; do
+  grep -Eq "$want" "$out/features-trace.txt" ||
+    { echo "FAIL: features: no \"$want\":"; cat "$out/features-trace.txt"; exit 1; }
+done
+# a Mage learns and casts a spell, all by mouse
+mkdir -p "$out/mage"
+SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/spells.txt" \
+  MACMORIA_HOME="$out/mage" "$prog" -n 2>"$out/spells-trace.txt"
+# (a level-1 mage fails about one cast in four: that counts as cast)
+for want in "Learn which spell" "Cast which spell" \
+    "cx=3 .*Which direction|failed to get the spell off"; do
+  grep -Eq "$want" "$out/spells-trace.txt" ||
+    { echo "FAIL: spells: no \"$want\":"; cat "$out/spells-trace.txt"; exit 1; }
+done
 echo "smoke test passed: $(ls "$out"/*.pgm | wc -l) screenshots, save file written"
