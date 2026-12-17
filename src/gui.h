@@ -13,6 +13,8 @@ const char *gui_error(void);
 /* from io_desk.c */
 extern int io_map_ox, io_map_oy, io_pagemode, io_at_cmd, io_text_entry;
 extern int io_mapmode;		/* the M map of the level is shown */
+extern int io_msg_back;		/* message rows scrolled back (mouse wheel) */
+#define IO_MSG_BACK_MAX	(MAX_SAVE_MSG - GX_MROWS)
 const char *io_row(int r);
 
 #endif
