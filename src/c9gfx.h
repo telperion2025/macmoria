@@ -75,6 +75,7 @@ void gx_xor(int x, int y, int w, int h);
 void gx_frame(int x, int y, int w, int h);
 void gx_text(int x, int y, const char *s, int inverse);
 void gx_toggle_fullscreen(void);
+void gx_zoom(int d);		/* +1 bigger tiles, -1 more map, 0 reset */
 void gx_resize_window(int w, int h);	/* for the scripted tests */
 void gx_present(void);
 int gx_save(const char *path);	/* PGM of the canvas, for tests */

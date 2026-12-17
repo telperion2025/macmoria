@@ -142,6 +142,16 @@ All are portability or safety fixes. None touches game logic.
   will warn on first launch until it is signed and notarised with a
   Developer ID.
 
+**First real-Mac test (17 Dec 2026, 4K display):** resizing, the green
+full-screen button, the M map, saves and keys worked. Fixed after it:
+F11 is macOS's Show Desktop, so Cmd+Ctrl+F (and Option+Enter) toggle
+full screen; a window smaller than the classic canvas now scales down
+smoothly (nearest-neighbour dropped rows of the font: "Human" read as
+"Fuman") and can't be made smaller than the C900 screen where the
+desktop has room; Ctrl/Cmd and minus/plus/0 zoom, so a 4K screen at 1x
+can show the whole 66 × 22 panel. The black band under the map is the
+C900's message area (nine rows of messages), which is empty early on.
+
 **First thing to do in the new project:** play the CI builds on a real
 Mac and a Windows PC, especially window scaling on high-DPI displays,
 full screen (F11), and keyboard layouts.

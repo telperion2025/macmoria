@@ -9,7 +9,9 @@
  * commands" option).
  *
  *   keyboard   arrow keys, the numeric keypad, Home/End/PgUp/PgDn for
- *              diagonals; Shift runs, Ctrl tunnels; F11 full screen
+ *              diagonals; Shift runs, Ctrl tunnels; full screen with
+ *              F11, Alt/Option+Enter or Cmd+Ctrl+F; Ctrl/Cmd and minus,
+ *              plus or 0 zoom the map
  *   map        hover to describe a square; left-click to walk there
  *              (doors are opened on the way, monsters attacked when
  *              adjacent); right-click for a menu of actions; when the
@@ -937,6 +939,7 @@ void gui_overlay(void)
 /* events                                                            */
 
 static int last_kp;	/* the last key was on the keypad: skip its text */
+static int eat_text;	/* the last key was a zoom: skip its text */
 
 static int keypad_dir(SDL_Keycode k)
 {
@@ -963,8 +966,20 @@ static int key(SDL_KeyboardEvent *e)
 	last_kp = (k >= SDLK_KP_DIVIDE && k <= SDLK_KP_PERIOD);
 	info[0] = 0;
 	pm.on = 0;
-	if (k == SDLK_F11 || (k == SDLK_RETURN && (mod & KMOD_ALT))) {
+	eat_text = 0;
+	/* full screen: F11 (taken by macOS), Alt/Option+Enter, Cmd+Ctrl+F */
+	if (k == SDLK_F11 || (k == SDLK_RETURN && (mod & KMOD_ALT)) ||
+	    (k == SDLK_f && (mod & KMOD_GUI) && (mod & KMOD_CTRL))) {
 		gx_toggle_fullscreen();
+		return 0;
+	}
+	/* zoom: Ctrl or Cmd with - (more map), = or + (bigger), 0 (reset) */
+	if ((mod & (KMOD_CTRL | KMOD_GUI)) && (k == SDLK_MINUS ||
+	    k == SDLK_KP_MINUS || k == SDLK_EQUALS || k == SDLK_PLUS ||
+	    k == SDLK_KP_PLUS || k == SDLK_0 || k == SDLK_KP_0)) {
+		gx_zoom(k == SDLK_MINUS || k == SDLK_KP_MINUS ? -1 :
+		    k == SDLK_0 || k == SDLK_KP_0 ? 0 : 1);
+		eat_text = 1;	/* in case the system types the key too */
 		return 0;
 	}
 	if (k == SDLK_F1) {
@@ -1029,6 +1044,12 @@ static int key(SDL_KeyboardEvent *e)
 static int text(const char *t)
 {
 	int n = 0;
+
+	if (eat_text) {
+		eat_text = 0;
+		if (strchr("-=+0", t[0]) && !t[1])
+			return 0;
+	}
 
 	if (last_kp && isdigit((unsigned char)t[0]) && !t[1]) {
 		last_kp = 0;

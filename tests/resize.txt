@@ -10,3 +10,11 @@ shot shot-11-wide.pgm
 clickrel 18 0
 resize 1024 880
 shot shot-12-back.pgm
+# a 4K window: tiles at 2x show 52 x 22; zooming out (Ctrl+minus)
+# shows all 66 x 22 at 1x, and Ctrl+0 goes back
+resize 3840 2160
+shot shot-12a-4k.pgm
+key - ctrl
+shot shot-12b-zoomout.pgm
+key 0 ctrl
+shot shot-12c-zoomreset.pgm

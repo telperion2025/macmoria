@@ -38,6 +38,9 @@ grep "^\[walk\]" "$out/levelmap-trace.txt"
 test "$(size "$out/shot-10-classic.pgm")" = "1024 880" || { echo "FAIL: classic canvas is $(size "$out/shot-10-classic.pgm")"; exit 1; }
 test "$(size "$out/shot-11-wide.pgm")" = "1856 976" || { echo "FAIL: wide canvas is $(size "$out/shot-11-wide.pgm")"; exit 1; }
 test "$(size "$out/shot-12-back.pgm")" = "1024 880" || { echo "FAIL: canvas did not shrink back"; exit 1; }
+test "$(size "$out/shot-12a-4k.pgm")" = "1920 976" || { echo "FAIL: 4K canvas is $(size "$out/shot-12a-4k.pgm")"; exit 1; }
+test "$(size "$out/shot-12b-zoomout.pgm")" = "2368 976" || { echo "FAIL: zoomed-out canvas is $(size "$out/shot-12b-zoomout.pgm")"; exit 1; }
+test "$(size "$out/shot-12c-zoomreset.pgm")" = "1920 976" || { echo "FAIL: zoom reset canvas is $(size "$out/shot-12c-zoomreset.pgm")"; exit 1; }
 # the biggest map view, 66 x 22: a new character, clicks and toolbar
 mkdir -p "$out/big"
 SDL_VIDEODRIVER=dummy MACMORIA_MAP=66x22 MACMORIA_SCRIPT="$here/bigmap.txt" \
