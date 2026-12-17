@@ -47,6 +47,7 @@ int io_map_ox, io_map_oy;	/* screen cell at the map's top left */
 int io_pagemode;		/* a text page is shown instead of the map */
 int io_at_cmd;			/* the game is waiting for a command */
 int io_text_entry;		/* get_string() is reading a line */
+int io_mapmode;			/* screen_map() is showing the level */
 
 const char *io_row(int r)
 {
@@ -198,14 +199,17 @@ int n, w;
 	dst[w] = 0;
 }
 
-static void paint()
+/* paint the game screen into c9gfx; gx_flush() then shows it. Also
+ * called by gfx_sdl.c when the window's size changes the map view. */
+void io_repaint(void)
 {
 	char buf[GX_MCOLS + 1];
 	int r, c, k, x, y, ox, oy, pr, pc, n, page;
 	char *s;
 
 	/* messages: the message line, then the ones before it */
-	line(buf, scr[0], SCOLS, GX_MCOLS);
+	/* (the M map's top border is on row 0: not a message) */
+	line(buf, io_mapmode ? "" : scr[0], io_mapmode ? 0 : SCOLS, GX_MCOLS);
 	gx_msg(0, 0, buf);
 	k = 1;
 	for (r = 0; r < SCOLS; r++)
@@ -235,7 +239,6 @@ static void paint()
 			gx_ptext(r, 0, buf);
 		}
 		gx_clrpanel();
-		gx_flush();
 		return;
 	}
 
@@ -263,12 +266,13 @@ static void paint()
 		c = k;
 	}
 
-	/* the map: 24 x 19 tiles around the player */
+	/* the map: GX_MAPW x GX_MAPH tiles (24 x 19 on the C900) around
+	 * the player, inside the panel of the dungeon Umoria has drawn */
 	pr = char_row - panel_row_prt;
 	pc = char_col - panel_col_prt;
 	ox = pc - GX_MAPW / 2;
-	if (ox > SCOLS - GX_MAPW)
-		ox = SCOLS - GX_MAPW;
+	if (ox > MAPCOL + MAPCOLS - GX_MAPW)
+		ox = MAPCOL + MAPCOLS - GX_MAPW;
 	if (ox < MAPCOL)
 		ox = MAPCOL;
 	oy = pr - GX_MAPH / 2;
@@ -283,6 +287,11 @@ static void paint()
 			k = tl[oy + y][ox + x];
 			gx_tile(x, y, k < 0 ? T_UNKNOWN : k);
 		}
+}
+
+static void paint()
+{
+	io_repaint();
 	gx_flush();
 }
 
@@ -723,6 +732,8 @@ void screen_map()
 	map[i] = 0;
 	put_buffer(map, orow + 2, 0);
 	put_buffer("Hit any key to continue", 23, 23);
+	io_mapmode = 1;		/* gui.c: a click on the map walks there */
 	inkey();
+	io_mapmode = 0;
 	restore_screen();
 }

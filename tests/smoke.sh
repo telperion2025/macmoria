@@ -17,7 +17,34 @@ SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/smoke.txt" \
 test -s "$out/home/moria-save" || { echo "FAIL: no save file"; exit 1; }
 test -s "$out/shot-2-town.pgm" || { echo "FAIL: no screenshot"; exit 1; }
 # start again without -n: the saved character must load
-SDL_VIDEODRIVER=dummy MACMORIA_SCRIPT="$here/reload.txt" \
-  MACMORIA_HOME="$out/home" "$prog"
+SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/reload.txt" \
+  MACMORIA_HOME="$out/home" "$prog" 2>"$out/reload-trace.txt"
 test -s "$out/shot-5-reload.pgm" || { echo "FAIL: saved game did not load"; exit 1; }
+# the game must be back in the town, waiting for a command (cx=0)
+grep -q "cx=0 .*Town level" "$out/reload-trace.txt" ||
+  { echo "FAIL: saved game did not load:"; cat "$out/reload-trace.txt"; exit 1; }
+# the map view follows the window size
+SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/resize.txt" \
+  MACMORIA_HOME="$out/home" "$prog" 2>"$out/resize-trace.txt"
+grep -q "cx=0 .*Town level" "$out/resize-trace.txt" ||
+  { echo "FAIL: resize run: saved game did not load:"; cat "$out/resize-trace.txt"; exit 1; }
+size() { sed -n 2p "$1"; }
+# the M map: clicking the down staircase on it walks there
+SDL_VIDEODRIVER=dummy MACMORIA_TRACE=1 MACMORIA_SCRIPT="$here/levelmap.txt" \
+  MACMORIA_HOME="$out/home" "$prog" 2>"$out/levelmap-trace.txt"
+grep -q "^\[walk\]" "$out/levelmap-trace.txt" ||
+  { echo "FAIL: a click on the M map did not start a walk:"; cat "$out/levelmap-trace.txt"; exit 1; }
+grep "^\[walk\]" "$out/levelmap-trace.txt"
+test "$(size "$out/shot-10-classic.pgm")" = "1024 880" || { echo "FAIL: classic canvas is $(size "$out/shot-10-classic.pgm")"; exit 1; }
+test "$(size "$out/shot-11-wide.pgm")" = "1856 976" || { echo "FAIL: wide canvas is $(size "$out/shot-11-wide.pgm")"; exit 1; }
+test "$(size "$out/shot-12-back.pgm")" = "1024 880" || { echo "FAIL: canvas did not shrink back"; exit 1; }
+test "$(size "$out/shot-12a-4k.pgm")" = "1920 976" || { echo "FAIL: 4K canvas is $(size "$out/shot-12a-4k.pgm")"; exit 1; }
+test "$(size "$out/shot-12b-zoomout.pgm")" = "2368 976" || { echo "FAIL: zoomed-out canvas is $(size "$out/shot-12b-zoomout.pgm")"; exit 1; }
+test "$(size "$out/shot-12c-zoomreset.pgm")" = "1920 976" || { echo "FAIL: zoom reset canvas is $(size "$out/shot-12c-zoomreset.pgm")"; exit 1; }
+# the biggest map view, 66 x 22: a new character, clicks and toolbar
+mkdir -p "$out/big"
+SDL_VIDEODRIVER=dummy MACMORIA_MAP=66x22 MACMORIA_SCRIPT="$here/bigmap.txt" \
+  MACMORIA_HOME="$out/big" "$prog" -n
+test -s "$out/big/moria-save" || { echo "FAIL: big map: no save file"; exit 1; }
+test "$(size "$out/shot-9-bigstairs.pgm")" = "2368 976" || { echo "FAIL: big canvas is $(size "$out/shot-9-bigstairs.pgm")"; exit 1; }
 echo "smoke test passed: $(ls "$out"/*.pgm | wc -l) screenshots, save file written"

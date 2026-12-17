@@ -14,8 +14,16 @@
 #ifndef C9GFX_H
 #define C9GFX_H
 
-#define GX_MAPW		24
-#define GX_MAPH		19
+/* the map view: 24 x 19 squares on the C900, more in a bigger window
+ * (gx_mapw x gx_maph, set by gfx_sdl.c from the window size). Umoria
+ * draws at most a 66 x 22 panel of the dungeon, so that is the limit. */
+#define GX_MAPW_MIN	24
+#define GX_MAPH_MIN	19
+#define GX_MAPW_MAX	66	/* SCREEN_WIDTH */
+#define GX_MAPH_MAX	22	/* SCREEN_HEIGHT */
+extern int gx_mapw, gx_maph;
+#define GX_MAPW		gx_mapw
+#define GX_MAPH		gx_maph
 #define GX_PCOLS	30
 #define GX_PROWS	30
 #define GX_MCOLS	128
@@ -24,14 +32,23 @@
 #define GX_PGROWS	24
 #define GX_INVERSE	0x80	/* or into a text char for inverse video */
 
-/* the C900 screen geometry, in canvas pixels */
-#define GX_W		1024
-#define GX_C900_H	800
-#define GX_BAR_H	80	/* desktop toolbar under the C900 screen */
-#define GX_H		(GX_C900_H + GX_BAR_H)
+/* the C900 screen geometry, in canvas pixels. With the classic 24 x 19
+ * map this is exactly the C900's 1024 x 800; a bigger map widens and
+ * heightens the canvas, and the panel and messages move along with it. */
 #define GX_TILE		32	/* map tile size on screen */
+#define GX_PANEL_W	256	/* the panel's strip right of the map */
+#define GX_LOWER_H	192	/* the message area under the map */
+#define GX_BAR_H	80	/* desktop toolbar under the C900 screen */
+#define GX_MAP_PX_W	(GX_MAPW * GX_TILE)	/* 768 */
 #define GX_MAP_PX_H	(GX_MAPH * GX_TILE)	/* 608 */
-#define GX_PANEL_X	784
+#define GX_W		(GX_MAP_PX_W + GX_PANEL_W)	/* 1024 */
+#define GX_C900_H	(GX_MAP_PX_H + GX_LOWER_H)	/* 800 */
+#define GX_H		(GX_C900_H + GX_BAR_H)
+#define GX_CLASSIC_W	(GX_MAPW_MIN * GX_TILE + GX_PANEL_W)
+#define GX_CLASSIC_H	(GX_MAPH_MIN * GX_TILE + GX_LOWER_H + GX_BAR_H)
+#define GX_W_MAX	(GX_MAPW_MAX * GX_TILE + GX_PANEL_W)
+#define GX_H_MAX	(GX_MAPH_MAX * GX_TILE + GX_LOWER_H + GX_BAR_H)
+#define GX_PANEL_X	(GX_MAP_PX_W + 16)	/* 784 */
 #define GX_PANEL_Y	8
 #define GX_MSG_Y	(GX_MAP_PX_H + 12)	/* 620 */
 #define GX_ROW_PITCH	20
@@ -58,7 +75,12 @@ void gx_xor(int x, int y, int w, int h);
 void gx_frame(int x, int y, int w, int h);
 void gx_text(int x, int y, const char *s, int inverse);
 void gx_toggle_fullscreen(void);
+void gx_zoom(int d);		/* +1 bigger tiles, -1 more map, 0 reset */
+void gx_resize_window(int w, int h);	/* for the scripted tests */
 void gx_present(void);
-int gx_save(const char *path);	/* PGM of the canvas, for tests */		/* repaint canvas + overlay, no game change */
+int gx_save(const char *path);	/* PGM of the canvas, for tests */
+
+/* io_desk.c: paint the game screen again, without showing it */
+void io_repaint(void);
 
 #endif

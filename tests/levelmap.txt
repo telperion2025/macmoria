@@ -1,0 +1,9 @@
+# The M map: open it, hover and click the down staircase on it, which
+# closes the map and walks there. Loads the character smoke.txt saved.
+keys \r
+keys \e
+keys M
+move 108 120
+shot shot-13-levelmap.pgm
+clickobj down
+shot shot-14-mapwalk.pgm

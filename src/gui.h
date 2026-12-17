@@ -12,6 +12,7 @@ const char *gui_error(void);
 
 /* from io_desk.c */
 extern int io_map_ox, io_map_oy, io_pagemode, io_at_cmd, io_text_entry;
+extern int io_mapmode;		/* the M map of the level is shown */
 const char *io_row(int r);
 
 #endif

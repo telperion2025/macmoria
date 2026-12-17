@@ -39,7 +39,8 @@ workarounds in `mkport.py`, `c900.c` and the `/dev/mem` renderer.
    new command must define both (see `struct button` and `pm_add_dir`).
 3. **The C900 look stays.** The canvas is the C900's 1024×800
    monochrome screen, pixel for pixel as `c9gfx.c` draws it, plus an
-   80-pixel toolbar strip underneath. The GUI draws in the same 1-bit
+   80-pixel toolbar strip underneath. A bigger window shows more map
+   squares in the same style; the panel and messages move with it. The GUI draws in the same 1-bit
    style (XOR highlights, framed buttons, Unifont).
 4. **Licence:** everything is GPL-3.0-or-later. Keep "Moria" and
    "Balrog" (Tolkien terms) out of any public product title; "MacMoria"
@@ -106,6 +107,7 @@ All are portability or safety fixes. None touches game logic.
 | `variable.c`, `externs.h` | `savefile` widened from 80 to 1024 characters, because modern app-data paths are long |
 | `save.c` | four `sprintf`s that include the save path are now `snprintf(temp, sizeof temp, …)`. This fixed a crash when loading a game from a long path. |
 | `death.c`, `misc1.c` | `long time()` declaration skipped on Windows (`time_t` is 64-bit there) |
+| `externs.h` | `open`/`fopen` go through `topen`/`tfopen` in `sys.c` under `MACMORIA` too, not only when `unix` is defined. MinGW doesn't define `unix`, so Windows wrote and read the save file in text mode and could not load it ("Error during reading of file"). |
 
 `umoria/io.c` was removed (replaced by `src/io_desk.c`), and Umoria's
 `unix/unix.c` is replaced by `src/sys.c`.
@@ -140,6 +142,16 @@ All are portability or safety fixes. None touches game logic.
   will warn on first launch until it is signed and notarised with a
   Developer ID.
 
+**First real-Mac test (17 Dec 2026, 4K display):** resizing, the green
+full-screen button, the M map, saves and keys worked. Fixed after it:
+F11 is macOS's Show Desktop, so Cmd+Ctrl+F (and Option+Enter) toggle
+full screen; a window smaller than the classic canvas now scales down
+smoothly (nearest-neighbour dropped rows of the font: "Human" read as
+"Fuman") and can't be made smaller than the C900 screen where the
+desktop has room; Ctrl/Cmd and minus/plus/0 zoom, so a 4K screen at 1x
+can show the whole 66 × 22 panel. The black band under the map is the
+C900's message area (nine rows of messages), which is empty early on.
+
 **First thing to do in the new project:** play the CI builds on a real
 Mac and a Windows PC, especially window scaling on high-DPI displays,
 full screen (F11), and keyboard layouts.
@@ -153,10 +165,19 @@ warnings.
 
 Roughly in order of value:
 
-1. **The map view is small**: 24×19 squares around the player, as on
-   the C900. You can't click a target off-screen. Options: a larger
-   window showing more squares (make `GX_MAPW`/`GX_MAPH` variables), or
-   make the `M` map page clickable as a travel target.
+1. **The map view** now grows with the window (branch
+   `larger-map-view`): `gx_mapw`/`gx_maph` replace the fixed 24×19, from
+   the C900 size up to Umoria's 66×22 panel. The scale is the largest
+   whole multiple at which the classic canvas fits, and the leftover
+   room becomes more squares (`relayout()` in `gfx_sdl.c`). A first
+   window takes as much of the desktop as fits. `MACMORIA_MAP=COLSxROWS`
+   fixes the size; `tests/resize.txt` and `tests/bigmap.txt` cover it.
+   Targets beyond Umoria's panel are reached through the `M` map,
+   which is now clickable: a click picks a square in that 3×3 block
+   (stairs or a shop door first, else known floor nearest the middle),
+   closes the map with Escape and starts the walk at the next command
+   prompt (`lvmap_*` and `pend_*` in `gui.c`; `io_mapmode` in
+   `io_desk.c`). `tests/levelmap.txt` covers it.
 2. **Pick-up / walk-without-pickup.** Umoria 5.6 picks things up as you
    walk. Consider a right-click "Walk without picking up" (`-` +
    direction).
@@ -182,12 +203,17 @@ Roughly in order of value:
 ## Working notes
 
 - **Scripted testing:** run with `SDL_VIDEODRIVER=dummy
-  MACMORIA_SCRIPT=file`. Commands are `keys`, `key NAME [shift|ctrl]`,
+  MACMORIA_SCRIPT=file`. `MACMORIA_TRACE=1` logs the message and status
+  lines to stderr each time the game waits for a key; `smoke.sh` uses it
+  to check that a saved game really loads (a screenshot alone didn't
+  show that the Windows load was failing). Commands are `keys`, `key NAME [shift|ctrl]`,
   `click X Y [right]`, `move X Y`, `shot FILE.pgm`, and the test helpers
-  `clickrel DX DY [right]` and `clickobj down|up|store|self`. At the end
-  of the script the window "closes", which saves. Canvas coordinates:
-  map tiles are 32 px from (0,0); toolbar buttons are 93×24 px, 11 per
-  row, starting at y=826 and y=852.
+  `clickrel DX DY [right]`, `clickobj down|up|store|self` and
+  `resize W H`. At the end of the script the window "closes", which
+  saves. Canvas coordinates: map tiles are 32 px from (0,0); toolbar
+  buttons are 93×24 px, 11 per row, starting at y=826 and y=852 with
+  the classic 24×19 map (the dummy video driver's default). With a
+  bigger map they move down by 32 px per extra row.
 - **Regenerating tiles** after editing `tiles/art/*.txt`: run
   `python3 tools/embed_tiles.py`, which rewrites `src/tiles.h` and
   `src/tiledata.c`. The same art should also go back to the C900 port.

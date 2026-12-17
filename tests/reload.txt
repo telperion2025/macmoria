@@ -1,3 +1,4 @@
 # Load the character tests/smoke.txt saved and show it.
 keys \r
+keys \e
 shot shot-5-reload.pgm
