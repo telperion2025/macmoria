@@ -41,6 +41,15 @@ test "$(size "$out/shot-12-back.pgm")" = "1024 880" || { echo "FAIL: canvas did 
 test "$(size "$out/shot-12a-4k.pgm")" = "1920 976" || { echo "FAIL: 4K canvas is $(size "$out/shot-12a-4k.pgm")"; exit 1; }
 test "$(size "$out/shot-12b-zoomout.pgm")" = "2368 976" || { echo "FAIL: zoomed-out canvas is $(size "$out/shot-12b-zoomout.pgm")"; exit 1; }
 test "$(size "$out/shot-12c-zoomreset.pgm")" = "1920 976" || { echo "FAIL: zoom reset canvas is $(size "$out/shot-12c-zoomreset.pgm")"; exit 1; }
+test "$(size "$out/shot-12d-tile48.pgm")" = "1888 1040" || { echo "FAIL: 48-pixel tile canvas is $(size "$out/shot-12d-tile48.pgm")"; exit 1; }
+test "$(size "$out/shot-12e-tile64.pgm")" = "1920 1040" || { echo "FAIL: 64-pixel tile canvas is $(size "$out/shot-12e-tile64.pgm")"; exit 1; }
+test "$(grep -c "^\[walk\]" "$out/resize-trace.txt")" = 2 ||
+  { echo "FAIL: a click with 64-pixel tiles did not walk:"; grep "^\[walk\]" "$out/resize-trace.txt"; exit 1; }
+grep -q "^\[settings\] tint green, tile 64" "$out/resize-trace.txt" ||
+  { echo "FAIL: F9 did not change the phosphor:"; grep "^\[settings\]" "$out/resize-trace.txt"; exit 1; }
+test "$(tr -d '\r' <"$out/home/settings" | tr '\n' ' ')" = "tint green tile 48 zoomout 0 " ||
+  { echo "FAIL: settings not kept:"; cat "$out/home/settings"; exit 1; }
+rm -f "$out/home/settings"	# the later runs start from the defaults
 # the biggest map view, 66 x 22: a new character, clicks and toolbar
 mkdir -p "$out/big"
 SDL_VIDEODRIVER=dummy MACMORIA_MAP=66x22 MACMORIA_SCRIPT="$here/bigmap.txt" \

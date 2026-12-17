@@ -101,7 +101,8 @@ char *mm_file(const char *name)
 	static int k;
 	char *b = buf[k++ & 7];
 
-	if (!strcmp(name, "scores") || !strcmp(name, "moria-save")) {
+	if (!strcmp(name, "scores") || !strcmp(name, "moria-save") ||
+	    !strcmp(name, "settings")) {
 		snprintf(b, 1200, "%s%s", prefdir(), name);
 		if (!strcmp(name, "scores") && !exists(b)) {
 			FILE *f = fopen(b, "wb");	/* a new, empty table */

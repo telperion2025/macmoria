@@ -36,12 +36,14 @@ void gui_overlay(void);		/* gui.c */
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *tex;
-int gx_mapw = GX_MAPW_MIN, gx_maph = GX_MAPH_MIN;
+int gx_mapw = 24, gx_maph = 19, gx_tilepx = GX_TILE_MIN;
+static int laid_tile = GX_TILE_MIN;	/* the tile size the texture is for */
 
 static unsigned char fb[GX_H_MAX][GX_W_MAX];	/* 0 or 1; GX_W x GX_H used */
 static Uint32 rgba[GX_H_MAX * GX_W_MAX];
 static int fixed_map;		/* MACMORIA_MAP set: don't follow the window */
 static int zoom_out;		/* scale steps below the largest that fits */
+static int fixed_w = 24, fixed_h = 19;	/* the squares MACMORIA_MAP asked for */
 
 static unsigned char mapt[GX_MAPH_MAX][GX_MAPW_MAX];
 static char ptext[GX_PROWS][GX_PCOLS];
@@ -49,9 +51,63 @@ static char mtext[GX_MROWS][GX_MCOLS];
 static char pgtext[GX_PGROWS][GX_PGCOLS];
 static int pgmode;
 
-/* white phosphor on black, like the C900 monitor */
-#define INK	0xFFE8E8E8u
+/* the phosphor: white like the C900 monitor, or green or amber */
+static const struct { const char *name; Uint32 ink; } tints[] = {
+	{ "white", 0xFFE8E8E8u }, { "green", 0xFF33FF66u },
+	{ "amber", 0xFFFFB000u },
+};
+#define NTINTS	(int)(sizeof tints / sizeof tints[0])
+static int tint;
+#define INK	(tints[tint].ink)
 #define PAPER	0xFF000000u
+
+/* ---------------------------------------------------------------- */
+/* settings kept between games: the phosphor, the tile size and zoom */
+
+char *mm_file();	/* sys.c */
+
+static void load_settings(void)
+{
+	FILE *f = fopen(mm_file("settings"), "r");
+	char k[32], v[32];
+	int i;
+
+	if (f == NULL)
+		return;
+	while (fscanf(f, "%31s %31s", k, v) == 2) {
+		if (!strcmp(k, "tint"))
+			for (i = 0; i < NTINTS; i++)
+				if (!strcmp(v, tints[i].name))
+					tint = i;
+		if (!strcmp(k, "tile") && (atoi(v) == 32 || atoi(v) == 48 ||
+		    atoi(v) == 64))
+			gx_tilepx = atoi(v);
+		if (!strcmp(k, "zoomout") && atoi(v) >= 0 && atoi(v) < 8)
+			zoom_out = atoi(v);
+	}
+	fclose(f);
+}
+
+static void save_settings(void)
+{
+	FILE *f = fopen(mm_file("settings"), "w");
+
+	if (f == NULL)
+		return;
+	fprintf(f, "tint %s\ntile %d\nzoomout %d\n", tints[tint].name,
+	    gx_tilepx, zoom_out);
+	fclose(f);
+	if (getenv("MACMORIA_TRACE"))
+		fprintf(stderr, "[settings] tint %s, tile %d, zoom out %d\n",
+		    tints[tint].name, gx_tilepx, zoom_out);
+}
+
+void gx_tint(void)
+{
+	tint = (tint + 1) % NTINTS;
+	save_settings();
+	gx_present();
+}
 
 static int clamp(int v, int lo, int hi)
 {
@@ -71,7 +127,7 @@ static int fit_scale(int w, int h)
 /* the map size that fills w x h canvas pixels */
 static void map_for(int w, int h, int *mw, int *mh)
 {
-	*mw = clamp((w - GX_PANEL_W) / GX_TILE, GX_MAPW_MIN, GX_MAPW_MAX);
+	*mw = clamp((w - GX_PANEL_W) / GX_TILE, GX_MAPW_MIN, GX_MAPW_LIM);
 	*mh = clamp((h - GX_LOWER_H - GX_BAR_H) / GX_TILE,
 	    GX_MAPH_MIN, GX_MAPH_MAX);
 }
@@ -79,10 +135,12 @@ static void map_for(int w, int h, int *mw, int *mh)
 /* use a mw x mh map; returns 0, or -1 if the texture can't be made */
 static int set_map(int mw, int mh)
 {
-	if (tex != NULL && mw == gx_mapw && mh == gx_maph)
+	if (tex != NULL && mw == gx_mapw && mh == gx_maph &&
+	    laid_tile == gx_tilepx)
 		return 0;
 	gx_mapw = mw;
 	gx_maph = mh;
+	laid_tile = gx_tilepx;
 	memset(mapt, 0, sizeof mapt);
 	if (ren == NULL)
 		return 0;
@@ -105,7 +163,7 @@ static void relayout(void)
 	if (s < 1)
 		s = 1;
 	map_for(ow / s, oh / s, &mw, &mh);
-	if (mw == gx_mapw && mh == gx_maph)
+	if (mw == gx_mapw && mh == gx_maph && laid_tile == gx_tilepx)
 		return;
 	if (set_map(mw, mh) < 0) {
 		/* no texture that big: stay at the C900 size from now on */
@@ -126,20 +184,23 @@ int gx_open(void)
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0)
 		return -1;
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+	load_settings();
 	if (SDL_GetDesktopDisplayMode(0, &dm) == 0) {
 		room_w = dm.w - 64;
 		room_h = dm.h - 96;
 	}
 	if (e != NULL && sscanf(e, "%dx%d", &ew, &eh) == 2) {
 		fixed_map = 1;
-		mw = ew;
-		mh = eh;
+		mw = fixed_w = clamp(ew, GX_MAPW_MIN, GX_MAPW_MAX);
+		mh = fixed_h = clamp(eh, GX_MAPH_MIN, GX_MAPH_MAX);
 	} else if (room_w < (1 << 15)) {
 		/* as big a window as the desktop has room for */
-		scale = fit_scale(room_w, room_h);
+		scale = fit_scale(room_w, room_h) - zoom_out;
+		if (scale < 1)
+			scale = 1;
 		map_for(room_w / scale, room_h / scale, &mw, &mh);
 	}
-	gx_mapw = mw = clamp(mw, GX_MAPW_MIN, GX_MAPW_MAX);
+	gx_mapw = mw = clamp(mw, GX_MAPW_MIN, GX_MAPW_LIM);
 	gx_maph = mh = clamp(mh, GX_MAPH_MIN, GX_MAPH_MAX);
 	win = SDL_CreateWindow("MacMoria", SDL_WINDOWPOS_CENTERED,
 	    SDL_WINDOWPOS_CENTERED, GX_W * scale, GX_H * scale,
@@ -178,6 +239,10 @@ void gx_close(void)
 	SDL_Quit();
 }
 
+/* one ladder of sizes: zooming in first undoes any zoom out, then makes
+ * the tiles bigger (3x, 4x art) with the text as it is; zooming out
+ * first makes them smaller again, then uses a smaller whole scale for
+ * everything, to show more of the map */
 void gx_zoom(int d)
 {
 	int ow, oh, s;
@@ -185,11 +250,29 @@ void gx_zoom(int d)
 	if (ren == NULL || SDL_GetRendererOutputSize(ren, &ow, &oh) != 0)
 		return;
 	s = fit_scale(ow, oh);
-	zoom_out = d == 0 ? 0 : zoom_out - d;
-	if (zoom_out > s - 1)
-		zoom_out = s - 1;
-	if (zoom_out < 0)
+	if (d == 0) {
 		zoom_out = 0;
+		gx_tilepx = GX_TILE_MIN;
+	} else if (d > 0) {
+		if (zoom_out > 0)
+			zoom_out--;
+		else if (gx_tilepx < GX_TILE_MAX)
+			gx_tilepx += 16;
+	} else {
+		if (gx_tilepx > GX_TILE_MIN)
+			gx_tilepx -= 16;
+		else if (zoom_out < s - 1)
+			zoom_out++;
+	}
+	/* a fixed map keeps its squares; only the tiles change */
+	if (fixed_map && set_map(clamp(fixed_w, GX_MAPW_MIN, GX_MAPW_LIM),
+	    clamp(fixed_h, GX_MAPH_MIN, GX_MAPH_MAX)) < 0) {
+		gx_tilepx = GX_TILE_MIN;	/* no texture that big */
+		set_map(clamp(fixed_w, GX_MAPW_MIN, GX_MAPW_LIM),
+		    clamp(fixed_h, GX_MAPH_MIN, GX_MAPH_MAX));
+	}
+	save_settings();
+	io_repaint();
 	gx_present();
 }
 
@@ -323,7 +406,8 @@ static void textrow(int x, int y, const char *t, int n)
 static void tile(int tx, int ty, int t)
 {
 	const unsigned char *a;
-	int row, bit, v, x0 = tx * GX_TILE, y0 = ty * GX_TILE;
+	int row, bit, v, i, j, k = GX_TILE / 16;	/* 2x on the C900 */
+	int x0 = tx * GX_TILE, y0 = ty * GX_TILE;
 
 	if ((t & 0x7F) >= mm_ntiles)
 		t = 0;
@@ -332,9 +416,11 @@ static void tile(int tx, int ty, int t)
 		v = (a[2 * row] << 8) | a[2 * row + 1];
 		for (bit = 0; bit < 16; bit++) {
 			unsigned char p = (v >> (15 - bit)) & 1;
-			int x = x0 + 2 * bit, y = y0 + 2 * row;
-			fb[y][x] = fb[y][x + 1] = p;
-			fb[y + 1][x] = fb[y + 1][x + 1] = p;
+			int x = x0 + k * bit, y = y0 + k * row;
+
+			for (j = 0; j < k; j++)
+				for (i = 0; i < k; i++)
+					fb[y + j][x + i] = p;
 		}
 	}
 }

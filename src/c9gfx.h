@@ -16,12 +16,17 @@
 
 /* the map view: 24 x 19 squares on the C900, more in a bigger window
  * (gx_mapw x gx_maph, set by gfx_sdl.c from the window size). Umoria
- * draws at most a 66 x 22 panel of the dungeon, so that is the limit. */
-#define GX_MAPW_MIN	24
-#define GX_MAPH_MIN	19
+ * draws at most a 66 x 22 panel of the dungeon, so that is the limit.
+ * The tiles are the 16 x 16 art at 2x on the C900 (gx_tilepx 32); larger
+ * tiles (3x, 4x) show fewer squares, but never fewer than fill the
+ * C900's 768 x 608 map area, which text pages need. */
+#define GX_TILE_MIN	32
+#define GX_TILE_MAX	64
+#define GX_MAPW_MIN	((768 + GX_TILE - 1) / GX_TILE)	/* 24 */
+#define GX_MAPH_MIN	((608 + GX_TILE - 1) / GX_TILE)	/* 19 */
 #define GX_MAPW_MAX	66	/* SCREEN_WIDTH */
 #define GX_MAPH_MAX	22	/* SCREEN_HEIGHT */
-extern int gx_mapw, gx_maph;
+extern int gx_mapw, gx_maph, gx_tilepx;
 #define GX_MAPW		gx_mapw
 #define GX_MAPH		gx_maph
 #define GX_PCOLS	30
@@ -35,7 +40,7 @@ extern int gx_mapw, gx_maph;
 /* the C900 screen geometry, in canvas pixels. With the classic 24 x 19
  * map this is exactly the C900's 1024 x 800; a bigger map widens and
  * heightens the canvas, and the panel and messages move along with it. */
-#define GX_TILE		32	/* map tile size on screen */
+#define GX_TILE		gx_tilepx	/* map tile size on screen: 32, 48, 64 */
 #define GX_PANEL_W	256	/* the panel's strip right of the map */
 #define GX_LOWER_H	192	/* the message area under the map */
 #define GX_BAR_H	80	/* desktop toolbar under the C900 screen */
@@ -44,10 +49,14 @@ extern int gx_mapw, gx_maph;
 #define GX_W		(GX_MAP_PX_W + GX_PANEL_W)	/* 1024 */
 #define GX_C900_H	(GX_MAP_PX_H + GX_LOWER_H)	/* 800 */
 #define GX_H		(GX_C900_H + GX_BAR_H)
-#define GX_CLASSIC_W	(GX_MAPW_MIN * GX_TILE + GX_PANEL_W)
-#define GX_CLASSIC_H	(GX_MAPH_MIN * GX_TILE + GX_LOWER_H + GX_BAR_H)
-#define GX_W_MAX	(GX_MAPW_MAX * GX_TILE + GX_PANEL_W)
-#define GX_H_MAX	(GX_MAPH_MAX * GX_TILE + GX_LOWER_H + GX_BAR_H)
+#define GX_CLASSIC_W	(24 * 32 + GX_PANEL_W)			/* 1024 */
+#define GX_CLASSIC_H	(19 * 32 + GX_LOWER_H + GX_BAR_H)	/* 880 */
+/* the canvas buffers: 66 squares across at 32, 22 down at 64 */
+#define GX_W_MAX	(GX_MAPW_MAX * GX_TILE_MIN + GX_PANEL_W)
+#define GX_H_MAX	(GX_MAPH_MAX * GX_TILE_MAX + GX_LOWER_H + GX_BAR_H)
+/* the most squares across that fit those buffers at this tile size */
+#define GX_MAPW_LIM	((GX_W_MAX - GX_PANEL_W) / GX_TILE < GX_MAPW_MAX ? \
+			    (GX_W_MAX - GX_PANEL_W) / GX_TILE : GX_MAPW_MAX)
 #define GX_PANEL_X	(GX_MAP_PX_W + 16)	/* 784 */
 #define GX_PANEL_Y	8
 #define GX_MSG_Y	(GX_MAP_PX_H + 12)	/* 620 */
@@ -76,6 +85,7 @@ void gx_frame(int x, int y, int w, int h);
 void gx_text(int x, int y, const char *s, int inverse);
 void gx_toggle_fullscreen(void);
 void gx_zoom(int d);		/* +1 bigger tiles, -1 more map, 0 reset */
+void gx_tint(void);		/* the next phosphor colour */
 void gx_resize_window(int w, int h);	/* for the scripted tests */
 void gx_present(void);
 int gx_save(const char *path);	/* PGM of the canvas, for tests */

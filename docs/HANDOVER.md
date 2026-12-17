@@ -201,8 +201,11 @@ Roughly in order of value:
    a Windows PC (high-DPI scaling, F11, keyboard layouts), and a
    shop visit by mouse (checked by hand in a headless run, not in CI,
    because the walk to a shop can be stopped by townspeople).
-4. **Visuals** (deliberately deferred): colour, a phosphor tint option,
-   a larger tile scale. `gfx_sdl.c` already has `INK`/`PAPER` constants.
+4. **Visuals:** done: a phosphor tint (white, green or amber; F9 or
+   Ctrl/Cmd+Shift+T) and larger tiles (the art at 3x and 4x, 48 and 64
+   pixels, with Ctrl/Cmd and plus; the text keeps its size). Both are
+   kept in a `settings` file beside the save. Colour is not wanted.
+   The tint can't be seen in the test screenshots, which are 1-bit.
 5. **Distribution:** Developer ID signing and notarisation on macOS; an
    AppImage on Linux; a Windows installer or zip with an icon (there's
    no `.rc`/`.icns` yet).

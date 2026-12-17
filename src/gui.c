@@ -10,8 +10,10 @@
  *
  *   keyboard   arrow keys, the numeric keypad, Home/End/PgUp/PgDn for
  *              diagonals; Shift runs, Ctrl tunnels; full screen with
- *              F11, Alt/Option+Enter or Cmd+Ctrl+F; Ctrl/Cmd and minus,
- *              plus or 0 zoom the map
+ *              F11, Alt/Option+Enter or Cmd+Ctrl+F; Ctrl/Cmd and plus
+ *              make the tiles bigger (48 and 64 pixels), minus smaller
+ *              and then shows more map, 0 resets; F9 or Ctrl/Cmd+Shift+T
+ *              changes the phosphor (white, green, amber)
  *   map        hover to describe a square; left-click to walk there
  *              (doors are opened on the way, monsters attacked when
  *              adjacent); right-click for a menu of actions; when the
@@ -1063,6 +1065,14 @@ static int key(SDL_KeyboardEvent *e)
 		gx_toggle_fullscreen();
 		return 0;
 	}
+	/* the phosphor: F9, or Ctrl/Cmd+Shift+T (Ctrl+T alone is the
+	 * wizard's teleport) */
+	if (k == SDLK_F9 || (k == SDLK_t && (mod & KMOD_SHIFT) &&
+	    (mod & (KMOD_CTRL | KMOD_GUI)))) {
+		gx_tint();
+		eat_text = 1;
+		return 0;
+	}
 	/* zoom: Ctrl or Cmd with - (more map), = or + (bigger), 0 (reset) */
 	if ((mod & (KMOD_CTRL | KMOD_GUI)) && (k == SDLK_MINUS ||
 	    k == SDLK_KP_MINUS || k == SDLK_EQUALS || k == SDLK_PLUS ||
@@ -1383,9 +1393,9 @@ static void script_step(void)
 	} else if (n >= 3 && !strcmp(a, "clickrel")) {
 		/* test helper: click DX, DY squares from the player */
 		int x = (char_col + atoi(b) - panel_col_prt - io_map_ox) *
-		    GX_TILE + 16;
+		    GX_TILE + GX_TILE / 2;
 		int y = (char_row + atoi(c) - panel_row_prt - io_map_oy) *
-		    GX_TILE + 16;
+		    GX_TILE + GX_TILE / 2;
 		mouse_x = x; mouse_y = y;
 		e.type = SDL_MOUSEMOTION;
 		e.motion.x = x; e.motion.y = y;
@@ -1424,13 +1434,13 @@ static void script_step(void)
 			e.button.button = SDL_BUTTON_LEFT;
 			event(&e);
 		} else if (by >= 0) {
-			x = (bx - panel_col_prt - io_map_ox) * GX_TILE + 16;
-			y = (by - panel_row_prt - io_map_oy) * GX_TILE + 16;
+			x = (bx - panel_col_prt - io_map_ox) * GX_TILE + GX_TILE / 2;
+			y = (by - panel_row_prt - io_map_oy) * GX_TILE + GX_TILE / 2;
 			/* off screen: head for the edge of the view that way */
-			if (x < 16) x = 16;
-			if (y < 16) y = 16;
-			if (x > GX_MAPW * GX_TILE - 16) x = GX_MAPW * GX_TILE - 16;
-			if (y > GX_MAP_PX_H - 16) y = GX_MAP_PX_H - 16;
+			if (x < GX_TILE / 2) x = GX_TILE / 2;
+			if (y < GX_TILE / 2) y = GX_TILE / 2;
+			if (x > GX_MAPW * GX_TILE - GX_TILE / 2) x = GX_MAPW * GX_TILE - GX_TILE / 2;
+			if (y > GX_MAP_PX_H - GX_TILE / 2) y = GX_MAP_PX_H - GX_TILE / 2;
 			{
 				snprintf(line, sizeof line, "click %d %d", x, y);
 				fprintf(stderr, "clickobj %s -> %s\n", b, line);
