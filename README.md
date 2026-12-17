@@ -34,7 +34,8 @@ prompts and save files are those of Umoria 5.6.
 | **Walk across the level** | Open the map (**Map** on the toolbar, or `M`) and click a place. The map closes and you walk there, the same way as clicking a square. A click on stairs or a shop entrance heads for it. |
 | **See more of the map** | Make the window bigger, or go full screen. The view grows a square at a time, up to the 66 × 22 squares Umoria draws, and the tiles stay crisp. At its smallest it is the C900's 24 × 19 squares. On a high-resolution screen the tiles are drawn at double size or more, so zoom out (see below) to fit the whole 66 × 22. |
 | **Full screen** | F11 or Alt+Enter on Windows and Linux; Cmd+Ctrl+F or Option+Enter on a Mac (macOS keeps F11 for Show Desktop), or the window's green button |
-| **Zoom** | Ctrl (Cmd on a Mac) and minus shows more of the map with smaller tiles; Ctrl/Cmd and plus makes the tiles bigger again; Ctrl/Cmd and 0 goes back to the largest tiles that fit |
+| **Zoom** | Ctrl (Cmd on a Mac) and plus makes the map tiles bigger (the art at 3x, then 4x) while the text stays the same size; minus makes them smaller again, then shows more of the map with everything smaller; Ctrl/Cmd and 0 goes back to the C900's tiles at the largest size that fits |
+| **Phosphor** | F9, or Ctrl/Cmd+Shift+T, switches the screen between white, green and amber. The tint and tile size are remembered for the next game. |
 | **Help** | F1 or `?` |
 
 The keyboard commands are Umoria's own. Both key sets work: the

@@ -18,3 +18,15 @@ key - ctrl
 shot shot-12b-zoomout.pgm
 key 0 ctrl
 shot shot-12c-zoomreset.pgm
+# larger tiles: Ctrl+plus makes them 48 and then 64 pixels, with the
+# text as it was; a click on the map still walks
+key = ctrl
+shot shot-12d-tile48.pgm
+key = ctrl
+shot shot-12e-tile64.pgm
+clickrel 3 0
+# the phosphor: F9 goes white, green, amber; kept with the tile size
+key F9
+key 0 ctrl
+key = ctrl
+shot shot-12f-kept.pgm
