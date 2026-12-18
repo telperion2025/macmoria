@@ -1382,6 +1382,14 @@ static void script_step(void)
 		return;
 	}
 	n = sscanf(line, "%255s %63s %63s", a, b, c);
+	if (n >= 2 && (!strcmp(a, "clickrel") || !strcmp(a, "clickobj")) &&
+	    context() == CX_MORE) {
+		/* a monster in the town did something: let the game get
+		 * back to its prompt, then click */
+		push(' ');
+		fseek(script, at, SEEK_SET);
+		return;
+	}
 	if (n >= 2 && !strcmp(a, "key")) {
 		e.type = SDL_KEYDOWN;
 		e.key.keysym.sym = SDL_GetKeyFromName(b);
@@ -1406,17 +1414,9 @@ static void script_step(void)
 		 * player can start anywhere in the town, so if that square
 		 * is off the level or the screen, can't be walked to, or is
 		 * a shop door or stairs, click the nearest square that is
-		 * fine, preferring the mirror image (-DX, -DY). It waits
-		 * out -more- prompts first. */
+		 * fine, preferring the mirror image (-DX, -DY) */
 		int dx = atoi(b), dy = atoi(c), i, tx, ty, x, y, bd = 1 << 30;
 		int wy = char_row + dy, wx = char_col + dx;
-		if (context() == CX_MORE) {
-			/* a monster in the town said something: let the
-			 * game get back to its prompt, then click */
-			push(' ');
-			fseek(script, at, SEEK_SET);
-			return;
-		}
 		find_reach();
 		for (i = 0; i < 5; i++) {
 			if (i == 4) {	/* none of the four: search */
@@ -1497,7 +1497,7 @@ static void script_step(void)
 			if (y > GX_MAP_PX_H - GX_TILE / 2) y = GX_MAP_PX_H - GX_TILE / 2;
 			{
 				snprintf(line, sizeof line, "click %d %d", x, y);
-				fprintf(stderr, "clickobj %s -> %s\n", b, line);
+				fprintf(stderr, "clickobj %s -> %s cx=%d\n", b, line, context());
 				mouse_x = x; mouse_y = y;
 				e.type = SDL_MOUSEBUTTONDOWN;
 				e.button.x = x; e.button.y = y;
