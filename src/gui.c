@@ -1391,10 +1391,30 @@ static void script_step(void)
 			event(&e);
 		}
 	} else if (n >= 3 && !strcmp(a, "clickrel")) {
-		/* test helper: click DX, DY squares from the player */
-		int x = (char_col + atoi(b) - panel_col_prt - io_map_ox) *
+		/* test helper: click DX, DY squares from the player. The
+		 * player can start anywhere in the town, so if that square
+		 * is off the level or the screen, or can't be walked to, try
+		 * -DX and -DY instead */
+		int dx = atoi(b), dy = atoi(c), i, tx, ty, x, y;
+		find_reach();
+		for (i = 0; i < 4; i++) {
+			tx = char_col + (i & 1 ? -dx : dx);
+			ty = char_row + (i & 2 ? -dy : dy);
+			if (tx > 0 && tx < cur_width - 1 &&
+			    ty > 0 && ty < cur_height - 1 &&
+			    tx - panel_col_prt - io_map_ox >= 0 &&
+			    tx - panel_col_prt - io_map_ox < GX_MAPW &&
+			    ty - panel_row_prt - io_map_oy >= 0 &&
+			    ty - panel_row_prt - io_map_oy < GX_MAPH &&
+			    passable(ty, tx) && reach[ty][tx]) {
+				dx = tx - char_col;
+				dy = ty - char_row;
+				break;
+			}
+		}
+		x = (char_col + dx - panel_col_prt - io_map_ox) *
 		    GX_TILE + GX_TILE / 2;
-		int y = (char_row + atoi(c) - panel_row_prt - io_map_oy) *
+		y = (char_row + dy - panel_row_prt - io_map_oy) *
 		    GX_TILE + GX_TILE / 2;
 		mouse_x = x; mouse_y = y;
 		e.type = SDL_MOUSEMOTION;
