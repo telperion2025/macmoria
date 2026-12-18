@@ -1325,6 +1325,8 @@ static int event(SDL_Event *e)
  *   move X Y      the mouse moves to X, Y
  *   shot FILE     save the canvas as a PGM picture
  *   clickobj down|up|store|self|item [right]   click the nearest such
+ *                 thing (stairs and shop doors: not right next to the
+ *                 player, which a click steps onto without a walk)
  *                 thing (item: one lying on the floor) on the map view
  *                 or, when it is shown, on the M map
  *   resize W H    the window changes size (the map view follows it)
@@ -1419,7 +1421,7 @@ static void script_step(void)
 			for (x = 0; x < cur_width; x++) {
 				int dd = (y - char_row) * (y - char_row) +
 				    (x - char_col) * (x - char_col);
-				if (((want == -1 && dd == 0) || (want > 0 &&
+				if (((want == -1 && dd == 0) || (want > 0 && dd > 2 &&
 				    item_at(y, x) == want) || (want == -2 && dd > 0 &&
 				    pickable(item_at(y, x)))) && dd < bd) {
 					bd = dd; by = y; bx = x;
