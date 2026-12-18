@@ -224,9 +224,6 @@ Roughly in order of value:
 
 ## Working notes
 
-- **Known flaky check:** `smoke.sh`'s "a click with 64-pixel tiles did
-  not walk" fails now and then on `main` too (about one run in three
-  locally): a townsperson can block the first walk in `resize.txt`.
 - **Scripted testing:** run with `SDL_VIDEODRIVER=dummy
   MACMORIA_SCRIPT=file`. `MACMORIA_TRACE=1` logs the message and status
   lines to stderr each time the game waits for a key; `smoke.sh` uses it
