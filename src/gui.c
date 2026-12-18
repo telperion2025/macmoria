@@ -1325,10 +1325,10 @@ static int event(SDL_Event *e)
  *   move X Y      the mouse moves to X, Y
  *   shot FILE     save the canvas as a PGM picture
  *   clickobj down|up|store|self|item [right]   click the nearest such
- *                 thing (stairs and shop doors: not right next to the
- *                 player, which a click steps onto without a walk)
  *                 thing (item: one lying on the floor) on the map view
- *                 or, when it is shown, on the M map
+ *                 or, when it is shown, on the M map; stairs and shop
+ *                 doors right next to the player are skipped, since a
+ *                 click steps onto those without a walk
  *   resize W H    the window changes size (the map view follows it)
  *   wheel N       the mouse wheel turns N notches (up is positive)
  *   menu N        click line N (from 0) of the open pop-up menu
